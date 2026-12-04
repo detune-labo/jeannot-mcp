@@ -1,5 +1,7 @@
 {
   "workspace": "%USERPROFILE%\Documents\jeannot",
   "readOnly": ["%USERPROFILE%\Documents\originals"],
-  "solidworks": ""
+  "solidworks": "",
+  "dialogs": "auto",
+  "progress": "on"
 }

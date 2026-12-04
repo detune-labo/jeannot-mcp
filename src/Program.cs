@@ -21,7 +21,7 @@ namespace Jeannot
 {
     public static class Program
     {
-        public const string Version = "0.1.0";
+        public const string Version = "0.2.0";
         static readonly string[] Protocols = { "2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05" };
         public static readonly JavaScriptSerializer Json = new JavaScriptSerializer { MaxJsonLength = int.MaxValue, RecursionLimit = 200 };
 
@@ -61,6 +61,7 @@ namespace Jeannot
         {
             var stdin = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false));
             Log("ready (v" + Version + ")");
+            Progress.StartTray();
             Docs.EnsureInBackground();
             string line;
             while ((line = stdin.ReadLine()) != null)
@@ -80,6 +81,7 @@ namespace Jeannot
                 catch (Exception e) { Log(e.ToString()); resp = Error(id, -32603, e.Message); }
                 stdout.WriteLine(Json.Serialize(resp));
             }
+            Progress.Shutdown();
         }
 
         static Dictionary<string, object> Ok(object id, object result)
@@ -143,6 +145,9 @@ namespace Jeannot
             "act with sw_call, sw_feature, sw_sketch or sw_run (C# 5) -> check with sw_check and sw_view -> sw_learn what worked.\n" +
             "If no API is found: ask the user to do it once by hand, then read sw_journal. sw_selection shows what the user picked.\n" +
             "Add-ins (Simulation, Flow, Routing, CAM…) are often installed but off: check sw_addin before concluding something is unavailable.\n" +
+            "For work of several steps keep the user informed with sw_progress (task+total at the start, step+text per step, done at the end). " +
+            "If a call answers STOPPED, the user pressed Stop: stop and ask. A [teach] block is an action the user demonstrated by hand: reproduce it and sw_learn it.\n" +
+            "Blocking SOLIDWORKS dialogs are answered for you and reported as [dialog] lines: if one was cancelled, save inside the workspace and retry.\n" +
             "Full guide: resource jeannot://guide (or sw_docs_read id=guide/usage).";
     }
 }

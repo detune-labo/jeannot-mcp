@@ -38,6 +38,11 @@ $o = Tool "sw_check" "{}"
 Check "sw_check reports it" ($o -match "SKETCH OverConstrained") $o
 Tool "sw_file" '{"action":"close"}' | Out-Null
 
+"== modal dialog guard"
+# A modal message box blocks the API call until someone answers it: the guard must answer it within seconds.
+$o = Tool "sw_run" '{"code":"int r=swApp.SendMsgToUser2(\"jeannot test dialog\", (int)swMessageBoxIcon_e.swMbWarning, (int)swMessageBoxBtn_e.swMbOkCancel); P(\"answer \"+(swMessageBoxResult_e)r);"}'
+Check "dialog cancelled, call returned" ($o -match "answer swMbHitCancel" -and $o -match "pressed") $o
+
 "== simulation (skipped without a Simulation license)"
 if ((& $exe --tool sw_addin) -match "Simulation") {
     Tool "sw_file" '{"action":"new","kind":"part","units":"mm"}' | Out-Null

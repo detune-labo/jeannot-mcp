@@ -25,10 +25,12 @@ if (-not (Test-Path $csc)) { throw ".NET Framework 4 compiler not found: $csc" }
 $bin = Join-Path $root $Out
 New-Item -ItemType Directory -Force $bin | Out-Null
 $src = Get-ChildItem (Join-Path $root "src") -Filter *.cs | ForEach-Object { $_.FullName }
+# UI Automation (part of Windows' .NET Framework 4): reads the text of SOLIDWORKS task dialogs.
+$wpf = Join-Path $env:WINDIR "Microsoft.NET\Framework64\v4.0.30319\WPF"
 
 & $csc /nologo /target:exe /platform:x64 /optimize+ /nowarn:1591,0219,0168 "/out:$bin\jeannot.exe" `
-    "/r:$sldworks" "/r:$swconst" `
-    /r:System.Web.Extensions.dll /r:System.Drawing.dll /r:Microsoft.CSharp.dll /r:Microsoft.VisualBasic.dll /r:System.Core.dll `
+    "/r:$sldworks" "/r:$swconst" "/r:$wpf\UIAutomationClient.dll" "/r:$wpf\UIAutomationTypes.dll" "/r:$wpf\WindowsBase.dll" `
+    /r:System.Web.Extensions.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:Microsoft.CSharp.dll /r:Microsoft.VisualBasic.dll /r:System.Core.dll `
     $src
 if ($LASTEXITCODE -ne 0) { throw "csc failed" }
 # Interop DLLs are resolved at run time from the installation; remove stale local copies so they are never shipped.

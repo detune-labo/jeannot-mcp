@@ -6,6 +6,7 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Text;
+using SolidWorks.Interop.sldworks;
 
 namespace Jeannot
 {
@@ -53,7 +54,8 @@ namespace Jeannot
                 T("sw_selection", "What the user selected in SOLIDWORKS: type, SelectByID2 string, point, face/edge geometry. Kept as $sel1…", null, true),
                 T("sw_journal", "Learn a manual action: the API calls SOLIDWORKS recorded in its journal. mark=true first, user acts, then since_mark=true.", S("mark", "boolean", "Remember the current end", "since_mark", "boolean", "Only what came after the mark", "macro", "string", "Read a recorded .swb macro instead"), true),
                 T("sw_learn", "Save a verified recipe (purpose, tested code, traps, source) to the user's knowledge base, searchable later.", S("name!", "string", "kebab-case id", "title", "string", "One-line title", "body!", "string", "Markdown")),
-                T("sw_file", "new | open (STEP/IGES/… import) | save (native, or export by extension: .step .pdf .dxf .stl …) | close | activate.", S("action!", "string", "new|open|save|close|activate", "path", "string", "File path or document title (activate)", "kind", "string", "new: part|assembly|drawing", "units", "string", "new: mm|in", "read_only", "boolean", "open read-only", "copy", "boolean", "save a copy", "all", "boolean", "close all")), };
+                T("sw_file", "new | open (STEP/IGES/… import) | save (native, or export by extension: .step .pdf .dxf .stl …) | close | activate.", S("action!", "string", "new|open|save|close|activate", "path", "string", "File path or document title (activate)", "kind", "string", "new: part|assembly|drawing", "units", "string", "new: mm|in", "read_only", "boolean", "open read-only", "copy", "boolean", "save a copy", "all", "boolean", "close all")),
+                T("sw_progress", "Show the user what you are doing in a small progress window (bar, step, time left; the user can press Stop). Call at the start of a multi-step task, at each step, and done at the end. teach= asks the user to demonstrate an action by hand and waits.", S("task", "string", "Starts a new task (title)", "total", "integer", "Number of steps", "step", "integer", "Current step, 1-based", "text", "string", "What this step does, in the user's language", "eta_s", "number", "Your estimate for the whole task, seconds", "done", "boolean", "Task finished", "teach", "string", "Ask the user to do this by hand; returns the recorded API calls")), };
         } 
 
         static string Str(Dictionary<string, object> a, string k) { object v; return a.TryGetValue(k, out v) && v != null ? Convert.ToString(v, CultureInfo.InvariantCulture) : null; }
@@ -62,7 +64,55 @@ namespace Jeannot
         static object[] Arr(Dictionary<string, object> a, string k) { object v; return a.TryGetValue(k, out v) ? v as object[] : null; }
         static Dictionary<string, object> Obj(Dictionary<string, object> a, string k) { object v; return a.TryGetValue(k, out v) ? v as Dictionary<string, object> : null; }
 
+        static readonly HashSet<string> NoSw = new HashSet<string> { "sw_docs_search", "sw_docs_read", "sw_docs_toc", "sw_api_reflect", "sw_learn", "sw_progress" };
+
+        /// Every tool that drives SOLIDWORKS runs under a DialogGuard, so a modal dialog never blocks the call.
+        /// The progress window sees every call; a Stop pressed by the user makes the next call return without running.
         public static Result Call(string name, Dictionary<string, object> a)
+        {
+            if (Progress.TakeStop()) return Result.Fail(Progress.StopMessage);
+            bool shown = name != "sw_progress";
+            if (shown) Progress.ToolStarted(name);
+            Result r;
+            try { r = NoSw.Contains(name) || !Conn.Running ? Dispatch(name, a) : Guarded(name, a); }
+            finally { if (shown) Progress.ToolFinished(); }
+            var teach = Progress.TakeTeach();
+            if (teach != null) r.Texts.Add(teach);
+            return r;
+        }
+
+        static Result Guarded(string name, Dictionary<string, object> a)
+        {
+            using (var guard = new DialogGuard(SaveAllSafe()))
+            {
+                var r = Dispatch(name, a);
+                var rep = guard.Report;
+                if (rep.Length > 0) r.Texts.Add(string.Join("\n", rep));
+                return r;
+            }
+        }
+
+        static double? Num(Dictionary<string, object> a, string k) { object v; return a.TryGetValue(k, out v) && v != null ? (double?)Convert.ToDouble(v, CultureInfo.InvariantCulture) : null; }
+        static int? IntN(Dictionary<string, object> a, string k) { var d = Num(a, k); return d.HasValue ? (int?)(int)Math.Round(d.Value) : null; }
+
+        /// True when "save all" can only write inside the workspace: every open document has a path there and none is read-only.
+        static bool SaveAllSafe()
+        {
+            try
+            {
+                var docs = Conn.App.GetDocuments() as object[];
+                if (docs == null) return true;
+                foreach (ModelDoc2 d in docs)
+                {
+                    var p = d.GetPathName();
+                    if (string.IsNullOrEmpty(p) || Config.CheckWritable(p) != null || d.IsOpenedReadOnly()) return false;
+                }
+                return true;
+            }
+            catch { return false; }
+        }
+
+        static Result Dispatch(string name, Dictionary<string, object> a)
         {
             try
             {
@@ -90,6 +140,7 @@ namespace Jeannot
                     case "sw_journal": return Model.Journal(Int(a, "lines"), Bool(a, "mark"), Bool(a, "since_mark"), Bool(a, "raw"), Str(a, "macro"));
                     case "sw_learn": return Model.Learn(Str(a, "name"), Str(a, "title"), Str(a, "body"), Str(a, "tags"));
                     case "sw_file": return Model.File_(Str(a, "action"), Str(a, "path"), Bool(a, "read_only"), Bool(a, "copy"), Bool(a, "all"), Str(a, "kind"), Str(a, "units"));
+                    case "sw_progress": return Progress.Update(Str(a, "task"), IntN(a, "total"), IntN(a, "step"), Str(a, "text"), Num(a, "eta_s"), Bool(a, "done"), Str(a, "teach"), Int(a, "teach_wait_s"));
                     default: return Result.Fail("Unknown tool: " + name);
                 }
             }

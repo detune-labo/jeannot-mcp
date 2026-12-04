@@ -14,6 +14,7 @@ and learns recipes. Windows + SOLIDWORKS only.
 - `src/Docs.cs`: CHM index (BM25).
 - `src/Lib.cs`: the `Sw` helper class, also available to `sw_run` scripts.
 - `src/Core.cs`: config, interop loading, connection, results.
+- `src/Dialogs.cs`: modal dialog guard. `src/Progress.cs`: progress window, Stop / Teach / feedback, tray icon.
 - `knowledge/guides/`: domain guides. `knowledge/recipes/`: verified API procedures.
 - `tests/`, `examples/`.
 
@@ -23,6 +24,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File build.ps1              # -> 
 powershell -NoProfile -ExecutionPolicy Bypass -File build.ps1 -Out bin-dev # while a client keeps bin\jeannot.exe locked
 powershell -ExecutionPolicy Bypass -File tests\protocol.ps1                # no SOLIDWORKS needed
 powershell -ExecutionPolicy Bypass -File tests\integration.ps1             # drives SOLIDWORKS
+powershell -ExecutionPolicy Bypass -File tests\progress.ps1                # progress window (UI Automation), no SOLIDWORKS
 bin\jeannot.exe --tool <name> "@args.json"                                 # try one tool
 ```
 A change is done when both tests pass.

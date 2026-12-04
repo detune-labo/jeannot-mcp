@@ -18,6 +18,8 @@ project: paste it into the instruction file of the project where you use Jeannot
 - Never invent dimensions, tolerances or materials: ask, or mark the assumption in the summary.
 - Drawings: follow <ISO / ASME / your company standard>; first-angle or third-angle projection: <choose>.
 - When something new works, save it with `sw_learn` (purpose, tested code, traps).
+- Long jobs: report them with `sw_progress` (task + total, then step + text, then done). If a call answers STOPPED, stop and ask.
+  If you cannot find how to do something, ask me to show you with `sw_progress teach="…"`.
 - UI language of SOLIDWORKS here: <English/Spanish/…> (feature and view names are localized; select by geometry or type, not by name).
 ```
 

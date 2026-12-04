@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.0 — 2026-12-04
+- Progress window (`sw_progress`): small always-on-top corner window that never takes the focus, with the task, current step,
+  progress bar and time left (measured step times blended with the agent's estimate). Shows the running tool and dialog-guard
+  events by itself. **Stop** makes the next call return `STOPPED` without running; **Teach** lets the user demonstrate an
+  action by hand (journal marked and read for the agent; `teach=` lets the agent ask and wait); feedback link to the repository.
+  Tray icon with the same actions. Config `"progress": "on" | "off"`, `"feedback_url"`. Test: `tests/progress.ps1`.
+- Modal dialog guard: SOLIDWORKS dialogs that block an API call (e.g. "all documents must be saved") are answered after 3 s
+  by a conservative policy (save all only inside the workspace, otherwise Cancel; lone OK acknowledged; progress windows left
+  alone) and reported in the tool result. Reads task-dialog text through UI Automation. Config `"dialogs": "auto" | "off"`.
+
 ## 0.1.0 — 2026-12-04
 First public version.
 - MCP server (stdio) in a single C# 5 executable, no runtime dependencies besides Windows and SOLIDWORKS.

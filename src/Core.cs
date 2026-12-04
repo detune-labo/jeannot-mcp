@@ -49,6 +49,9 @@ namespace Jeannot
                     if (j.TryGetValue("workspace", out o) && o is string) Workspace = Full((string)o, f);
                     if (j.TryGetValue("readOnly", out o) && o is object[]) ReadOnly = ((object[])o).Select(x => Full((string)x, f)).ToArray();
                     if (j.TryGetValue("solidworks", out o) && o is string) SwOverride = (string)o;
+                    if (j.TryGetValue("dialogs", out o) && o is string) DialogGuard.Mode = (string)o;
+                    if (j.TryGetValue("progress", out o) && o is string) Progress.Mode = (string)o;
+                    if (j.TryGetValue("feedback_url", out o) && o is string && ((string)o).Length > 0) Progress.FeedbackUrl = (string)o;
                     Source = f;
                 }
                 catch (Exception e) { Program.Log("bad config " + f + ": " + e.Message); }

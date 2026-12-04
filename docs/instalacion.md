@@ -44,6 +44,18 @@ Guardá y reiniciá Claude Desktop. En el JSON las barras van dobles (`\\`).
 2. En Claude escribí: **"Usá jeannot: mostrame sw_status"**. Tiene que responder con la versión de SolidWorks y los documentos abiertos.
 3. Probá algo real: *"Modelá una placa de 80 × 50 × 12 mm con un agujero Ø20 centrado, totalmente definida, y mostrame una vista isométrica."*
 
+## La ventana de progreso
+Mientras el agente trabaja aparece una ventanita en la esquina inferior derecha (no te saca el foco ni tapa las capturas):
+- **qué está haciendo**, en qué paso va, una barra y **cuánto falta** (se ajusta con lo que tardan los pasos reales);
+- **Detener**: el agente termina la acción en curso y frena antes de la siguiente; después te cuenta qué hizo y qué falta;
+- **Enseñar**: si el agente no sabe hacer algo (o querés mostrarle tu forma), apretá Enseñar, hacelo a mano en SolidWorks,
+  escribí en una línea qué hiciste y apretá **Listo**. El agente lee lo que SolidWorks registró y lo guarda como receta.
+  A veces es el agente el que te pide la demostración: la ventana te dice qué hacer y espera tu Listo.
+  Si el agente estaba esperando tu mensaje, escribile cualquier cosa en el chat para que vea la demostración;
+- **Opinar sobre Jeannot**: abre el repositorio para dejar un comentario o una idea. Nos sirve mucho.
+
+También hay un ícono en la bandeja del sistema (junto al reloj) con las mismas opciones, aunque el agente no esté trabajando.
+
 ## 5. Opcional (recomendado)
 - **Índice de la ayuda:** la primera vez, Jeannot indexa la ayuda que viene con SolidWorks (API, ayuda de usuario y tutoriales) para poder consultarla.
   Lo hace solo en segundo plano. Si preferís hacerlo de una vez (10 a 40 minutos), corré:
@@ -67,6 +79,8 @@ Guardá y reiniciá Claude Desktop. En el JSON las barras van dobles (`\\`).
 | Windows bloquea el programa | Te faltó desbloquear el zip (paso 1): borrá la carpeta, desbloquealo y extraé de nuevo. |
 | Simulation, Flow u otro módulo "no responde" | Seguramente el complemento está apagado. Pedile a Claude que use `sw_addin` para encenderlo. |
 | Las capturas salen en blanco | SolidWorks no tiene que estar minimizado. |
+| No querés ver la ventanita de progreso | Agregá `"progress": "off"` en `jeannot.config.json`. Con la × se oculta hasta la próxima tarea. |
+| Aparece una ventana de SolidWorks ("se deben guardar todos los documentos", avisos) | No hace falta que la aceptes: Jeannot la responde sola a los 3 segundos y lo informa. Solo acepta "guardar todo" si todos los documentos abiertos están guardados en la carpeta de trabajo; si no, cancela. |
 
 ## Actualizar o desinstalar
 - **Actualizar:** cerrá Claude (o la ventana de VS Code), bajá el zip nuevo, desbloquealo y extraelo encima en `C:\Tools\jeannot-mcp`.
