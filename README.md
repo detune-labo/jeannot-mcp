@@ -1,0 +1,149 @@
+# Jeannot — a learning copilot for SOLIDWORKS
+
+**jeannot-mcp** is a [Model Context Protocol](https://modelcontextprotocol.io) server that lets an AI agent (Claude Code, Claude Desktop
+or any MCP client) operate **SOLIDWORKS** on Windows: model parts, sheet metal, weldments and assemblies, make drawings, run studies,
+export files — and **learn what it does not know yet** from the documentation installed with SOLIDWORKS and from what you do by hand.
+
+> *Jeannot* is the French diminutive of *Jean*: the apprentice who grows by learning, and your right hand at the CAD station.
+
+## Why it is different
+Most CAD automation servers wrap a fixed list of operations. Jeannot gives the agent four universal mechanisms instead, so any action
+SOLIDWORKS can perform is reachable:
+
+| Mechanism | Tools | What it gives the agent |
+|---|---|---|
+| **Read** | `sw_docs_search`, `sw_docs_read`, `sw_docs_toc` | A local full-text index of **every help file of your installation**: the API reference of every module (core, Simulation, Routing, Motion, PDM, Document Manager, DimXpert, Toolbox…), the complete user help, and the official tutorials. Plus curated guides and verified recipes. |
+| **Discover** | `sw_api_reflect`, `sw_inspect`, `sw_selection` | Exact signatures and enum values straight from the installed interop assemblies; live property values of any object (a feature's definition, a component, a drawing view…); what the user has selected and how to select it from code. |
+| **Act** | `sw_sketch`, `sw_feature`, `sw_call`, `sw_run`, `sw_command`, `sw_addin`, `sw_file` | Declarative fully-defined sketches; any feature through its FeatureData; any API method with named JSON arguments (units like `"20mm"`, enum names); C# scripts with the full API; UI commands and macros; turn add-ins (Simulation, Flow, Routing, CAM…) on and off. |
+| **Learn & verify** | `sw_journal`, `sw_learn`, `sw_check`, `sw_view`, `sw_measure`, `sw_tree` | Reads the API calls SOLIDWORKS records when *you* perform an action; saves verified recipes for next time; reports rebuild errors, under/over-defined sketches, flat patterns that do not unfold, interferences, dangling annotations; cropped screenshots. |
+
+The server is a single C# executable with no runtime dependencies other than Windows and SOLIDWORKS. Nothing from Dassault Systèmes
+is redistributed: the help files are indexed on your machine and the interop assemblies are loaded from your installation.
+
+## Requirements
+- Windows 10/11 x64 with **.NET Framework 4.x** (included in Windows).
+- A licensed **SOLIDWORKS** installation (developed and tested on SOLIDWORKS 2026, Spanish UI; designed to be UI-language neutral).
+  Add-in APIs (Simulation, Routing, PDM…) need their license; `sw_addin` loads the add-in.
+- An MCP client, e.g. [Claude Code](https://claude.com/claude-code) or Claude Desktop.
+
+## Install
+### Option A — download (no build tools needed)
+1. Download `jeannot-mcp-<version>.zip` from [Releases](https://github.com/detune-labo/jeannot-mcp/releases) and unzip it anywhere,
+   e.g. `C:\Tools\jeannot-mcp\`. Keep the folder structure: `bin\jeannot.exe` reads `knowledge\` from the folder above it.
+2. Windows may block files downloaded from the internet: right-click the zip → Properties → **Unblock** before unzipping.
+
+### Option B — build from source
+```powershell
+git clone https://github.com/detune-labo/jeannot-mcp
+cd jeannot-mcp
+powershell -NoProfile -ExecutionPolicy Bypass -File build.ps1        # finds SOLIDWORKS and csc.exe, builds bin\jeannot.exe
+```
+Building needs nothing extra: `csc.exe` ships with the .NET Framework 4 included in Windows. Build from source if your SOLIDWORKS
+version is not the one the release was tested with.
+
+### Docs index (both options)
+```powershell
+bin\jeannot.exe --index        # optional: builds the index of your installed help now (10–40 min, once)
+```
+If you skip it, the server builds it in the background the first time it runs; meanwhile guides and recipes work.
+The index lives in `%LOCALAPPDATA%\jeannot\` (a few hundred MB, never part of the repo).
+
+### Configure (optional)
+Copy `jeannot.config.example.json` to `jeannot.config.json` in the jeannot-mcp folder (next to `bin\`), or to `%LOCALAPPDATA%\jeannot\config.json`:
+```json
+{ "workspace": "C:\\Users\\me\\Documents\\cad", "readOnly": ["C:\\Users\\me\\Documents\\cad\\released"] }
+```
+- `workspace`: the only folder Jeannot saves/exports into (default `Documents\jeannot`). Relative paths in tools resolve here.
+- `readOnly`: folders whose files always open read-only and are never written (e.g. released drawings, files you received).
+- `solidworks`: install folder, only if it is not found in the registry.
+
+### Register with your MCP client
+**Claude Code** — for all your projects (`--scope user`) or only the current one (`--scope project`, writes `.mcp.json`):
+```powershell
+claude mcp add jeannot --scope user -- "C:\Tools\jeannot-mcp\bin\jeannot.exe"
+```
+**Claude Desktop** — edit `%APPDATA%\Claude\claude_desktop_config.json` (Settings → Developer → Edit Config) and restart it:
+```json
+{ "mcpServers": { "jeannot": { "command": "C:\\Tools\\jeannot-mcp\\bin\\jeannot.exe", "args": [] } } }
+```
+**Other clients** (Cursor, VS Code, Codex…): any MCP client that runs stdio servers; the command is the path to `jeannot.exe`, no arguments.
+
+### Quick start
+1. Open SOLIDWORKS (Jeannot also starts it if it is closed).
+2. In your client ask: *"Use jeannot: show sw_status"*. You should see the SOLIDWORKS version and the open documents.
+3. Then ask for real work, e.g. *"Model a 80 × 50 × 12 mm plate with a centered Ø20 hole, fully defined, and show me an iso view."*
+
+### Tell your agent how to work (CLAUDE.md / AGENTS.md)
+The server already sends its own short instructions. For better results, paste the block from
+[docs/agent-instructions.md](docs/agent-instructions.md) into the instruction file of the project where you use Jeannot:
+`CLAUDE.md` for Claude Code, `AGENTS.md` for agents that read that file (Codex, Cursor and others).
+
+### Update / uninstall
+- Update: download the new zip (or `git pull` + `build.ps1`) and restart your client. Close the client first if the exe is in use.
+- Uninstall: remove the server from your client (`claude mcp remove jeannot`), delete the jeannot-mcp folder and
+  `%LOCALAPPDATA%\jeannot\` (index and your learned recipes; keep `recipes\` if you want them).
+
+## How the agent works with it
+The server sends a short instruction with the **learning loop**: search the docs (ui → api → tutorial → recipe) → reflect/inspect for
+exact signatures and live values → act → `sw_check` + `sw_view` → `sw_learn`. The full usage guide is the resource
+`jeannot://guide` (also `knowledge/guides/usage.md`). Prompts are included for common workflows: `model-part`, `production-drawing`,
+`learn-action`, `review-model`.
+
+Example calls:
+```jsonc
+// a fully defined plate with a centered bore, in one call
+sw_sketch {"plane":"front","units":"mm","entities":[{"id":"r","crect":[0,0,40,25]},{"id":"h","circle":[0,0,10]}],
+           "relations":[["coincident","r.center","origin"],["coincident","h.center","origin"]],
+           "dims":[{"of":["r.0"],"value":80,"name":"Length"},{"of":["r.1"],"value":50,"name":"Width"},{"of":["h"],"value":20,"name":"Bore"}],"name":"Profile"}
+// extrude it: only the arguments that matter, units and enum names allowed
+sw_call {"target":"doc/FeatureManager","method":"FeatureExtrusion3","select":[{"name":"Profile"}],
+         "args":{"Sd":true,"T1":"swEndCondBlind","D1":"12mm","Merge":true,"UseFeatScope":true,"UseAutoSelect":true}}
+// learn something new
+sw_docs_search {"query":"hole wizard counterbore","scope":"api"}
+sw_api_reflect {"name":"IFeatureManager.HoleWizard5"}
+```
+
+## Knowledge
+- `knowledge/guides/`: modeling and design intent, sheet metal, weldments, assemblies, drafting standards (ISO / ASME / IRAM),
+  simulation basics, DFM checklist. Every rule cites its source.
+- `knowledge/recipes/`: API procedures verified on a real installation (status line says on which version).
+- Your own recipes from `sw_learn` go to `%LOCALAPPDATA%\jeannot\recipes\`. Good ones are welcome as pull requests.
+
+## Safety
+`sw_run`, `sw_call` and `sw_command` have the full power of the SOLIDWORKS API; the agent can change or close documents. Saving and
+exporting are limited to the workspace, read-only folders are enforced on open and save, and `sw_file close` never saves.
+Keep backups of anything important and review what the agent proposes.
+
+## Tests
+```powershell
+powershell -ExecutionPolicy Bypass -File tests\protocol.ps1      # protocol + docs, no SOLIDWORKS needed
+powershell -ExecutionPolicy Bypass -File tests\integration.ps1   # drives SOLIDWORKS: replays examples\*.jsonl, closes the parts without saving
+```
+
+Any tool also runs from the command line, which helps when writing scripts or debugging:
+```powershell
+bin\jeannot.exe --tool sw_status
+bin\jeannot.exe --tool sw_sketch "@args.json"   # JSON arguments from a file (avoids Windows quoting)
+bin\jeannot.exe --run script.cs
+```
+
+## Troubleshooting
+| Symptom | Fix |
+|---|---|
+| "SOLIDWORKS not found" | Set `"solidworks": "C:\\Program Files\\SOLIDWORKS Corp\\SOLIDWORKS"` in the config. |
+| Docs search says the index is building | Wait or run `bin\jeannot.exe --index` once; guides and recipes work meanwhile. |
+| An add-in API returns nothing (Simulation, Flow, Routing…) | It is probably installed but off: `sw_addin` lists them, `sw_addin {"load":"Simulation"}` turns one on. |
+| The exe cannot be replaced when updating | Your MCP client is running it: close the client (or reload the window) first. |
+| Screenshots are blank | SOLIDWORKS must not be minimized. |
+| Errors with another SOLIDWORKS version | Build from source (Option B) against your installation and open an issue with the output. |
+
+## Limitations
+- Windows only (SOLIDWORKS is Windows-only). Tested on SOLIDWORKS 2026 (Spanish UI); other versions should work where the API is the same.
+- The journal (`sw_journal`) is written by SOLIDWORKS in blocks; when it lags, record a macro and read it with `macro=`.
+- Excel-based design tables depend on a working Excel; per-configuration values work without it.
+
+## Contributing
+Issues and pull requests are welcome, especially verified recipes: see [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## License
+MIT. SOLIDWORKS is a registered trademark of Dassault Systèmes SolidWorks Corporation; this project is not affiliated with or endorsed by Dassault Systèmes.

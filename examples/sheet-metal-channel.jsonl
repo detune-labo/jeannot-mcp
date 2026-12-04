@@ -1,0 +1,4 @@
+{"tool":"sw_file","args":{"action":"new","kind":"part","units":"mm"}}
+{"tool":"sw_sketch","args":{"plane":"front","entities":[{"id":"a","line":[0,0,0,60]},{"id":"b","line":[0,60,100,60]},{"id":"c","line":[100,60,100,0]}],"relations":[["coincident","a.start","origin"],["coincident","a.end","b.start"],["coincident","b.end","c.start"],["vertical","a"],["horizontal","b"],["vertical","c"],["equal","a","c"]],"dims":[{"of":["b"],"value":100,"name":"Width"},{"of":["a"],"value":60,"name":"Height"}],"name":"U profile"}}
+{"tool":"sw_feature","args":{"type":"swFmBaseFlange","select":[{"name":"U profile"}],"calls":[{"method":"GetCustomBendAllowance","save":"cba"}],"set":{"D1EndConditionType":"swEndCondBlind","D1EndConditionDistance":"200mm","OverrideDefaultSheetMetalParameters":true,"Thickness":"2mm","BendRadius":"2mm"},"name":"Channel"}}
+{"tool":"sw_check","args":{"unfold":true}}

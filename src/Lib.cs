@@ -1,0 +1,371 @@
+// Sw: small, generic helper library available to sw_run scripts (and used by the tools themselves).
+// Everything here is language-neutral: planes and the origin are found by position/type, never by localized names.
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using SolidWorks.Interop.sldworks;
+using SolidWorks.Interop.swconst;
+
+namespace Jeannot
+{
+    public static class Sw
+    {
+        /// Objects kept between tool calls ($name in sw_call / sw_inspect, Sw.State["name"] in scripts).
+        public static readonly Dictionary<string, object> State = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
+
+        // ------------------------------------------------------------------ units (API works in meters and radians)
+        public static double Mm(double v) { return v / 1000.0; }
+        public static double In(double v) { return v * 0.0254; }
+        public static double Deg(double v) { return v * Math.PI / 180.0; }
+        /// "20mm", "1.5in", "30deg" or a plain SI number.
+        public static double U(string s) { double v; if (!Reflect.TryUnits(s, out v)) throw new ArgumentException("Bad value " + s); return v; }
+
+        // ------------------------------------------------------------------ documents
+        public static string Template(SldWorks app, swDocumentTypes_e type)
+        {
+            var pref = type == swDocumentTypes_e.swDocASSEMBLY ? swUserPreferenceStringValue_e.swDefaultTemplateAssembly
+                     : type == swDocumentTypes_e.swDocDRAWING ? swUserPreferenceStringValue_e.swDefaultTemplateDrawing
+                     : swUserPreferenceStringValue_e.swDefaultTemplatePart;
+            return app.GetUserPreferenceStringValue((int)pref);
+        }
+
+        /// kind: part | assembly | drawing. units: mm | in | null (template default).
+        public static ModelDoc2 New(SldWorks app, string kind, string units = null)
+        {
+            var t = kind == "assembly" ? swDocumentTypes_e.swDocASSEMBLY : kind == "drawing" ? swDocumentTypes_e.swDocDRAWING : swDocumentTypes_e.swDocPART;
+            var doc = (ModelDoc2)app.NewDocument(Template(app, t), 0, 0, 0);
+            if (doc != null && units != null) Units(doc, units);
+            return doc;
+        }
+
+        public static void Units(ModelDoc2 doc, string u)
+        {
+            int sys = u == "in" || u == "ips" ? (int)swUnitSystem_e.swUnitSystem_IPS : u == "cgs" ? (int)swUnitSystem_e.swUnitSystem_CGS
+                    : u == "m" || u == "mks" ? (int)swUnitSystem_e.swUnitSystem_MKS : (int)swUnitSystem_e.swUnitSystem_MMGS;
+            doc.Extension.SetUserPreferenceInteger((int)swUserPreferenceIntegerValue_e.swUnitSystem, 0, sys);
+        }
+
+        /// Length unit of the document: "mm", "in", "cm" or "m", and its size in meters.
+        public static string DocUnit(ModelDoc2 doc, out double meters)
+        {
+            int u = doc.Extension.GetUserPreferenceInteger((int)swUserPreferenceIntegerValue_e.swUnitsLinear, 0);
+            switch (u)
+            {
+                case (int)swLengthUnit_e.swINCHES: meters = 0.0254; return "in";
+                case (int)swLengthUnit_e.swFEET: meters = 0.3048; return "ft";
+                case (int)swLengthUnit_e.swCM: meters = 0.01; return "cm";
+                case (int)swLengthUnit_e.swMETER: meters = 1; return "m";
+                default: meters = 0.001; return "mm";
+            }
+        }
+
+        // ------------------------------------------------------------------ features
+        /// Every feature, including sub-features (sketches under extrusions, etc.).
+        public static IEnumerable<Feature> Features(ModelDoc2 doc, bool sub = true)
+        {
+            var f = (Feature)doc.FirstFeature();
+            while (f != null)
+            {
+                yield return f;
+                if (sub)
+                {
+                    var s = (Feature)f.GetFirstSubFeature();
+                    while (s != null) { yield return s; s = (Feature)s.GetNextSubFeature(); }
+                }
+                f = (Feature)f.GetNextFeature();
+            }
+        }
+
+        public static Feature Feature(ModelDoc2 doc, string name)
+        {
+            return Features(doc).FirstOrDefault(f => f.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+        }
+
+        /// Base plane by position: 0 = Front, 1 = Top, 2 = Right (whatever the UI language).
+        public static Feature Plane(ModelDoc2 doc, int i)
+        {
+            return Features(doc, false).Where(f => f.GetTypeName2() == "RefPlane").Skip(i).FirstOrDefault();
+        }
+
+        public static Feature Plane(ModelDoc2 doc, string name)
+        {
+            switch ((name ?? "").ToLowerInvariant())
+            {
+                case "front": case "xy": return Plane(doc, 0);
+                case "top": case "xz": return Plane(doc, 1);
+                case "right": case "yz": return Plane(doc, 2);
+            }
+            return Feature(doc, name);
+        }
+
+        /// The sketch feature being edited (take it BEFORE closing the sketch: the last feature of a sheet metal part
+        /// is always the flat pattern, not the new sketch).
+        public static Feature ActiveSketch(ModelDoc2 doc) { return doc.SketchManager.ActiveSketch as Feature; }
+
+        // ------------------------------------------------------------------ selection
+        public static SelectData Data(ModelDoc2 doc, int mark)
+        {
+            var sd = (SelectData)((SelectionMgr)doc.SelectionManager).CreateSelectData();
+            sd.Mark = mark;
+            return sd;
+        }
+
+        public static bool Sel(ModelDoc2 doc, string name, string type, bool append = false, int mark = 0)
+        {
+            return doc.Extension.SelectByID2(name, type, 0, 0, 0, append, mark, null, 0);
+        }
+
+        /// Select by type at a model point (meters): type FACE, EDGE, VERTEX, COMPONENT…
+        public static bool SelAt(ModelDoc2 doc, string type, double x, double y, double z, bool append = false, int mark = 0)
+        {
+            return doc.Extension.SelectByID2("", type, x, y, z, append, mark, null, 0);
+        }
+
+        /// The face / edge / vertex of a part's solid bodies nearest to a model point (meters), within 1 mm.
+        /// More reliable than SelectByID2 by point, which depends on the view and often misses edges and faces.
+        public static Entity PickAt(ModelDoc2 doc, string type, double x, double y, double z)
+        {
+            var part = doc as PartDoc;
+            string t = (type ?? "").ToUpperInvariant();
+            if (part == null || (t != "" && t != "FACE" && t != "EDGE" && t != "VERTEX")) return null;
+            Entity best = null; double bestD = 0.001;
+            Action<Entity, double[]> consider = (e, q) =>
+            {
+                if (q == null) return;
+                double d = Math.Sqrt((q[0] - x) * (q[0] - x) + (q[1] - y) * (q[1] - y) + (q[2] - z) * (q[2] - z));
+                // prefer vertices, then edges, then faces when equally close (a point on an edge also lies on its faces)
+                if (d < bestD - 1e-9) { best = e; bestD = d; }
+            };
+            foreach (var b in Bodies(doc))
+            {
+                if (t == "" || t == "VERTEX")
+                    foreach (Vertex v in (object[])b.GetVertices() ?? new object[0]) consider((Entity)v, (double[])v.GetPoint());
+                if (best != null && t == "") return best;
+                if (t == "" || t == "EDGE")
+                    foreach (Edge e in (object[])b.GetEdges() ?? new object[0]) consider((Entity)e, (double[])e.GetClosestPointOn(x, y, z));
+                if (best != null && t == "") return best;
+                if (t == "" || t == "FACE")
+                    foreach (Face2 f in (object[])b.GetFaces() ?? new object[0]) consider((Entity)f, (double[])f.GetClosestPointOn(x, y, z));
+            }
+            return best;
+        }
+
+        /// Select any object (feature, entity, sketch segment/point, component, body…).
+        public static bool Select(ModelDoc2 doc, object o, bool append = false, int mark = 0)
+        {
+            if (o == null) return false;
+            if (o is Feature) return ((Feature)o).Select2(append, mark);
+            if (o is Body2) return ((Body2)o).Select2(append, Data(doc, mark));
+            if (o is SketchSegment) return ((SketchSegment)o).Select4(append, Data(doc, mark));
+            if (o is SketchPoint) return ((SketchPoint)o).Select4(append, Data(doc, mark));
+            if (o is Component2) return ((Component2)o).Select4(append, Data(doc, mark), false);
+            if (o is Entity) return ((Entity)o).Select4(append, Data(doc, mark));
+            if (o is Feature) return ((Feature)o).Select2(append, mark);
+            return false;
+        }
+
+        /// The origin point of the part/assembly (for sketch relations), found by type, not by its localized name.
+        public static bool SelectOrigin(ModelDoc2 doc, bool append = false, int mark = 0)
+        {
+            foreach (var n in new[] { "Point1@Origin", "Point1@Origen", "Point1@Ursprung", "Point1@Origine" })
+                if (doc.Extension.SelectByID2(n, "EXTSKETCHPOINT", 0, 0, 0, append, mark, null, 0)) return true;
+            var org = Features(doc, false).FirstOrDefault(f => f.GetTypeName2() == "OriginProfileFeature");
+            if (org == null) return false;
+            return doc.Extension.SelectByID2("Point1@" + org.Name, "EXTSKETCHPOINT", 0, 0, 0, append, mark, null, 0);
+        }
+
+        /// JSON selection list used by sw_feature / sw_call / sw_sketch:
+        ///   {"name":"Sketch1","type":"SKETCH"} · {"type":"FACE","at":["10mm",0,"5mm"]} · {"ref":"$edge"} · {"origin":true}
+        ///   optional "mark" (int) on each item. Returns an error message or null.
+        public static string SelectSpec(ModelDoc2 doc, object[] spec, bool append = false)
+        {
+            if (!append) doc.ClearSelection2(true);
+            int i = 0;
+            foreach (var item in spec)
+            {
+                var d = item as Dictionary<string, object>;
+                if (d == null) return "selection item " + i + " is not an object";
+                object o;
+                int mark = d.TryGetValue("mark", out o) ? Convert.ToInt32(o, CultureInfo.InvariantCulture) : 0;
+                string type = d.TryGetValue("type", out o) ? (string)o : "";
+                bool ok;
+                if (d.ContainsKey("origin")) ok = SelectOrigin(doc, true, mark);
+                else if (d.TryGetValue("ref", out o)) ok = Select(doc, Reflect.Resolve((string)o), true, mark);
+                else if (d.TryGetValue("at", out o))
+                {
+                    // Bare numbers are in document units ("20mm" style strings also work).
+                    double um; DocUnit(doc, out um);
+                    var p = ((System.Collections.IEnumerable)o).Cast<object>()
+                        .Select(x => x is string ? (double)Reflect.Convert(x, typeof(double)) : Convert.ToDouble(x, CultureInfo.InvariantCulture) * um).ToArray();
+                    var hit = PickAt(doc, type, p[0], p[1], p[2]);
+                    ok = hit != null ? Select(doc, hit, true, mark) : SelAt(doc, type, p[0], p[1], p[2], true, mark);
+                }
+                else if (d.TryGetValue("name", out o))
+                {
+                    var name = (string)o;
+                    var f = Feature(doc, name);
+                    ok = (type == "" && f != null) ? f.Select2(true, mark) : Sel(doc, name, type, true, mark);
+                    if (!ok && f != null) ok = f.Select2(true, mark);
+                }
+                else return "selection item " + i + " needs name, at, ref or origin";
+                if (!ok) return "could not select item " + i + ": " + Program.Json.Serialize(d);
+                i++;
+            }
+            return null;
+        }
+
+        // ------------------------------------------------------------------ sketching
+        /// Turns off inference from the model and dimension-value prompts; restores them on Dispose.
+        public sealed class Quiet : IDisposable
+        {
+            readonly SldWorks app; readonly bool infer, input;
+            public Quiet(SldWorks app)
+            {
+                this.app = app;
+                infer = app.GetUserPreferenceToggle((int)swUserPreferenceToggle_e.swSketchInferFromModel);
+                input = app.GetUserPreferenceToggle((int)swUserPreferenceToggle_e.swInputDimValOnCreate);
+                app.SetUserPreferenceToggle((int)swUserPreferenceToggle_e.swSketchInferFromModel, false);
+                app.SetUserPreferenceToggle((int)swUserPreferenceToggle_e.swInputDimValOnCreate, false);
+            }
+            public void Dispose()
+            {
+                app.SetUserPreferenceToggle((int)swUserPreferenceToggle_e.swSketchInferFromModel, infer);
+                app.SetUserPreferenceToggle((int)swUserPreferenceToggle_e.swInputDimValOnCreate, input);
+            }
+        }
+
+        /// Model point (meters) -> active sketch coordinates (needed for sketches on faces / non-base planes).
+        public static double[] ToSketch(SldWorks app, ModelDoc2 doc, double x, double y, double z)
+        {
+            var sk = (Sketch)doc.SketchManager.ActiveSketch;
+            var mu = (MathUtility)app.GetMathUtility();
+            var p = (MathPoint)mu.CreatePoint(new[] { x, y, z });
+            p = (MathPoint)p.MultiplyTransform((MathTransform)sk.ModelToSketchTransform);
+            return (double[])p.ArrayData;
+        }
+
+        /// Adds a dimension to the current selection at (x, y) of the sketch, sets its value (SI) and optional name.
+        public static Dimension Dim(ModelDoc2 doc, double x, double y, double value, string name = null)
+        {
+            var dd = doc.AddDimension2(x, y, 0) as DisplayDimension;
+            if (dd == null) return null;
+            var d = dd.GetDimension2(0);
+            d.SetSystemValue3(value, (int)swSetValueInConfiguration_e.swSetValue_InThisConfiguration, null);
+            if (!string.IsNullOrEmpty(name)) d.Name = name;
+            return d;
+        }
+
+        /// Localized model view name ("*Isometric", "*Isométrica"…) by swStandardViews_e id (1 front … 7 iso, 8 trimetric, 9 dimetric).
+        /// Needed by CreateDrawViewFromModelView3, which only takes names.
+        public static string ViewName(ModelDoc2 model, int id)
+        {
+            var names = (string[])model.GetModelViewNames();
+            return names != null && id >= 0 && id < names.Length ? names[id] : null;
+        }
+
+        // ------------------------------------------------------------------ measuring
+        /// Bounding box of a part in mm: {dx, dy, dz, xmin, ymin, zmin, xmax, ymax, zmax}.
+        public static double[] BoxMm(ModelDoc2 doc)
+        {
+            var c = doc is AssemblyDoc ? (double[])((AssemblyDoc)doc).GetBox(0) : (double[])((PartDoc)doc).GetPartBox(true);
+            return new[] { (c[3] - c[0]) * 1000, (c[4] - c[1]) * 1000, (c[5] - c[2]) * 1000,
+                           c[0] * 1000, c[1] * 1000, c[2] * 1000, c[3] * 1000, c[4] * 1000, c[5] * 1000 };
+        }
+
+        public static Body2[] Bodies(ModelDoc2 doc)
+        {
+            var o = (object[])((PartDoc)doc).GetBodies2((int)swBodyType_e.swSolidBody, true);
+            return o == null ? new Body2[0] : o.Cast<Body2>().ToArray();
+        }
+            // ------------------------------------------------------------------ add-ins
+        // ISldWorks.LoadAddIn only accepts the add-in DLL path (or "MBD"); GetAddInObject accepts a GUID or ProgID.
+        // The catalogue is read from the registry: the AddIns keys, AddInsStartup and well-known API ProgIDs
+        // (SOLIDWORKS Simulation is COM-registered but listed in none of the AddIns keys).
+        public class AddInInfo { public string Title, Guid, Path, ProgId; }
+
+        static readonly string[] KnownProgIds = { "SldWorks.Simulation", "FeatureWorks.FeatureWorksApp", "SWDesignChecker.SWDesignCheck", "Inspection.ExtSwAddin" };
+
+        public static List<AddInInfo> AddIns(SldWorks app)
+        {
+            var list = new List<AddInInfo>();
+            Action<string, string, string> add = (guid, title, progId) =>
+            {
+                guid = guid.Trim('{', '}').ToUpperInvariant();
+                var cur = list.FirstOrDefault(x => x.Guid == guid);
+                if (cur == null) { cur = new AddInInfo { Guid = guid, Path = DllOf(guid) }; list.Add(cur); }
+                if (string.IsNullOrEmpty(cur.Title) && !string.IsNullOrEmpty(title)) cur.Title = title;
+                if (progId != null) cur.ProgId = progId;
+            };
+            string major = app.RevisionNumber().Split('.')[0];
+            int year = 0; int.TryParse(major, out year); year += 1992;   // 34 -> 2026
+            foreach (var root in new[] { @"SOFTWARE\SolidWorks\SOLIDWORKS " + year + @"\AddIns", @"SOFTWARE\SolidWorks\AddIns" })
+                using (var k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(root))
+                    if (k != null) foreach (var g in k.GetSubKeyNames()) using (var s = k.OpenSubKey(g)) add(g, s == null ? null : s.GetValue("Title") as string, null);
+            using (var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"SOFTWARE\SolidWorks\AddInsStartup"))
+                if (k != null) foreach (var g in k.GetSubKeyNames()) add(g, ClassName(g), null);
+            foreach (var pid in KnownProgIds)
+            {
+                var g = GuidOfProgId(pid);
+                if (g != null) add(g, pid.Split('.')[1], pid);
+            }
+            return list.Where(x => x.Path != null).OrderBy(x => x.Title).ToList();
+        }
+
+        static string GuidOfProgId(string progId)
+        {
+            using (var k = Microsoft.Win32.Registry.ClassesRoot.OpenSubKey(progId + @"\CLSID"))
+                return k == null ? null : (k.GetValue("") as string ?? "").Trim('{', '}').ToUpperInvariant();
+        }
+
+        static string ClassName(string guid)
+        {
+            using (var k = Microsoft.Win32.Registry.ClassesRoot.OpenSubKey(@"CLSID\{" + guid.Trim('{', '}') + "}"))
+                return k == null ? null : k.GetValue("") as string;
+        }
+
+        /// DLL of a COM class: InprocServer32, or its CodeBase for .NET add-ins (served by mscoree.dll).
+        static string DllOf(string guid)
+        {
+            using (var k = Microsoft.Win32.Registry.ClassesRoot.OpenSubKey(@"CLSID\{" + guid.Trim('{', '}') + @"}\InprocServer32"))
+            {
+                if (k == null) return null;
+                var path = k.GetValue("") as string;
+                if (path != null && path.EndsWith("mscoree.dll", StringComparison.OrdinalIgnoreCase))
+                {
+                    var cb = k.GetValue("CodeBase") as string;
+                    if (cb == null) foreach (var v in k.GetSubKeyNames()) using (var s = k.OpenSubKey(v)) { cb = s.GetValue("CodeBase") as string; if (cb != null) break; }
+                    path = cb == null ? null : new Uri(cb).LocalPath;
+                }
+                return string.IsNullOrEmpty(path) ? null : System.Environment.ExpandEnvironmentVariables(path);
+            }
+        }
+
+        /// Find an add-in by title (substring), ProgID, GUID or DLL path.
+        public static AddInInfo FindAddIn(SldWorks app, string key)
+        {
+            var all = AddIns(app);
+            string k = key.Trim().Trim('{', '}');
+            return all.FirstOrDefault(x => string.Equals(x.Guid, k, StringComparison.OrdinalIgnoreCase))
+                ?? all.FirstOrDefault(x => x.ProgId != null && key.StartsWith(x.ProgId, StringComparison.OrdinalIgnoreCase))
+                ?? all.FirstOrDefault(x => string.Equals(x.Path, key, StringComparison.OrdinalIgnoreCase))
+                ?? all.FirstOrDefault(x => string.Equals(x.Title, key, StringComparison.OrdinalIgnoreCase))
+                ?? all.FirstOrDefault(x => x.Title != null && x.Title.IndexOf(key, StringComparison.OrdinalIgnoreCase) >= 0)
+                ?? (GuidOfProgId(key) != null ? new AddInInfo { Title = key, ProgId = key, Guid = GuidOfProgId(key), Path = DllOf(GuidOfProgId(key)) } : null);
+        }
+
+        public static bool AddInLoaded(SldWorks app, AddInInfo a) { return app.GetAddInObject("{" + a.Guid + "}") != null; }
+
+        /// The add-in's API object, loading the add-in first if needed (e.g. Sw.AddIn(swApp, "Simulation") -> CwAddincallback).
+        public static object AddIn(SldWorks app, string key)
+        {
+            var a = FindAddIn(app, key);
+            if (a == null) throw new ArgumentException("No add-in matches '" + key + "'. List them with sw_addin.");
+            var o = app.GetAddInObject("{" + a.Guid + "}");
+            if (o != null) return o;
+            int st = app.LoadAddIn(a.Path);
+            if (st != (int)swLoadAddinError_e.swSuccess) throw new InvalidOperationException("LoadAddIn(" + a.Path + "): " + (swLoadAddinError_e)st + " (license or add-in not available?)");
+            return app.GetAddInObject("{" + a.Guid + "}");
+        }
+    }
+}

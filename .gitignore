@@ -1,0 +1,8 @@
+bin/
+*.exe
+*.dll
+*.pdb
+jeannot.config.json
+*.tmp
+bin-dev/
+dist/

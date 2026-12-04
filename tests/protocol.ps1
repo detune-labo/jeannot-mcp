@@ -1,0 +1,36 @@
+# Protocol smoke test (does not need SOLIDWORKS running). Usage: powershell -ExecutionPolicy Bypass -File tests\protocol.ps1
+param([string]$Exe = (Join-Path $PSScriptRoot "..\bin\jeannot.exe"))
+$ErrorActionPreference = "Stop"
+$exe = $Exe
+$lines = @(
+  '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}',
+  '{"jsonrpc":"2.0","method":"notifications/initialized"}',
+  '{"jsonrpc":"2.0","id":2,"method":"tools/list"}',
+  '{"jsonrpc":"2.0","id":3,"method":"resources/list"}',
+  '{"jsonrpc":"2.0","id":4,"method":"prompts/list"}',
+  '{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"sw_api_reflect","arguments":{"name":"IFeatureManager.InsertStructuralWeldment5"}}}',
+  '{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"sw_docs_search","arguments":{"query":"InsertStructuralWeldment5","scope":"api","n":3}}}',
+  '{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"sw_docs_read","arguments":{"id":"guide/usage","max":300}}}',
+  '{"jsonrpc":"2.0","id":8,"method":"no/such"}'
+)
+$psi = New-Object System.Diagnostics.ProcessStartInfo $exe
+$psi.UseShellExecute = $false; $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
+$psi.StandardOutputEncoding = [Text.Encoding]::UTF8
+$p = [Diagnostics.Process]::Start($psi)
+foreach ($l in $lines) { $p.StandardInput.WriteLine($l) }
+$p.StandardInput.Close()
+$out = $p.StandardOutput.ReadToEnd() -split "`n" | Where-Object { $_.Trim() }
+$p.WaitForExit()
+$r = @{}; foreach ($o in $out) { $j = $o | ConvertFrom-Json; $r[[int]$j.id] = $j }
+$fail = 0
+function Check($name, $ok, $detail) { if ($ok) { "PASS $name $detail" } else { "FAIL $name $detail"; $script:fail++ } }
+Check "initialize" ($r[1].result.serverInfo.name -eq "jeannot") $r[1].result.protocolVersion
+$toolsJson = ($out | Where-Object { $_ -match '"id":2,' })
+Check "tools/list" ($r[2].result.tools.Count -ge 15) ("{0} tools, {1} bytes" -f $r[2].result.tools.Count, $toolsJson.Length)
+Check "resources/list" ($r[3].result.resources.Count -ge 1) ("{0} resources" -f $r[3].result.resources.Count)
+Check "prompts/list" ($r[4].result.prompts.Count -ge 1) ("{0} prompts" -f $r[4].result.prompts.Count)
+Check "sw_api_reflect" ($r[5].result.content[0].text -match "InsertStructuralWeldment5\(") ""
+Check "sw_docs_search" ($r[6].result.content[0].text -match "InsertStructuralWeldment5|being built") ($r[6].result.content[0].text -split "`n")[0]
+Check "sw_docs_read" ($r[7].result.content[0].text -match "Jeannot") ""
+Check "unknown method" ($r[8].error.code -eq -32601) ""
+if ($fail) { exit 1 }

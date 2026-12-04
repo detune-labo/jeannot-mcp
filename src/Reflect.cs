@@ -1,0 +1,556 @@
+// Universal discovery and control by reflection over the interop assemblies of the installation:
+//   sw_api_reflect  exact signatures, members and enum values of any API type (no help page needed)
+//   sw_inspect      live object: real COM type and property values (selection, feature, definition, component…)
+//   sw_call         call any method / set any property of any reachable object, with named JSON arguments
+//   sw_feature      create or modify any feature through its *FeatureData object
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.RegularExpressions;
+using SolidWorks.Interop.sldworks;
+using SolidWorks.Interop.swconst;
+
+namespace Jeannot
+{
+    public static class Reflect
+    {
+        // ------------------------------------------------------------------ type catalogue
+        static Dictionary<string, Type> types;
+        static Dictionary<string, KeyValuePair<Type, int>> enumMembers;
+
+        static Dictionary<string, Type> Types
+        {
+            get
+            {
+                if (types != null) return types;
+                var t = new Dictionary<string, Type>(StringComparer.OrdinalIgnoreCase);
+                var e = new Dictionary<string, KeyValuePair<Type, int>>(StringComparer.OrdinalIgnoreCase);
+                foreach (var a in Interop.Loaded)
+                {
+                    Type[] all;
+                    try { all = a.GetExportedTypes(); } catch (ReflectionTypeLoadException x) { all = x.Types.Where(y => y != null).ToArray(); }
+                    foreach (var ty in all)
+                    {
+                        if (!t.ContainsKey(ty.Name)) t[ty.Name] = ty;
+                        if (ty.IsEnum)
+                            foreach (var n in Enum.GetNames(ty))
+                                if (!e.ContainsKey(n)) e[n] = new KeyValuePair<Type, int>(ty, System.Convert.ToInt32(Enum.Parse(ty, n)));
+                    }
+                }
+                enumMembers = e;
+                return types = t;
+            }
+        }
+
+        /// "IFeatureManager", "FeatureManager" or "swEndConditions_e". Prefers the I-interface (it carries the members).
+        public static Type FindType(string name)
+        {
+            if (string.IsNullOrEmpty(name)) return null;
+            Type t;
+            if (!name.StartsWith("I") || !Types.ContainsKey(name))
+                if (Types.TryGetValue("I" + name, out t) && t.IsInterface) return t;
+            return Types.TryGetValue(name, out t) ? t : null;
+        }
+
+        static IEnumerable<Type> WithBases(Type t)
+        {
+            yield return t;
+            foreach (var i in t.GetInterfaces()) yield return i;
+        }
+
+        static IEnumerable<MethodInfo> Methods(Type t)
+        {
+            return WithBases(t).SelectMany(x => x.GetMethods()).Where(m => !m.IsSpecialName);
+        }
+
+        static IEnumerable<PropertyInfo> Props(Type t)
+        {
+            return WithBases(t).SelectMany(x => x.GetProperties());
+        }
+
+        public static string Short(Type t)
+        {
+            if (t == null) return "void";
+            if (t.IsByRef) return Short(t.GetElementType());
+            if (t.IsArray) return Short(t.GetElementType()) + "[]";
+            switch (t.FullName)
+            {
+                case "System.Void": return "void";
+                case "System.Object": return "object";
+                case "System.String": return "string";
+                case "System.Int32": return "int";
+                case "System.Int16": return "short";
+                case "System.Double": return "double";
+                case "System.Boolean": return "bool";
+            }
+            return t.Name;
+        }
+
+        public static string Signature(MethodInfo m)
+        {
+            return Short(m.ReturnType) + " " + m.Name + "(" + string.Join(", ", m.GetParameters().Select(p =>
+                (p.IsOut ? "out " : p.ParameterType.IsByRef ? "ref " : "") + Short(p.ParameterType) + " " + p.Name)) + ")";
+        }
+
+        static string PropSig(PropertyInfo p)
+        {
+            var idx = p.GetIndexParameters();
+            return Short(p.PropertyType) + " " + p.Name + (idx.Length > 0 ? "[" + string.Join(", ", idx.Select(i => Short(i.ParameterType) + " " + i.Name)) + "]" : "") +
+                   " {" + (p.CanRead ? " get;" : "") + (p.CanWrite ? " set;" : "") + " }";
+        }
+
+        // ------------------------------------------------------------------ sw_api_reflect
+        public static Result ApiReflect(string query, string filter, int limit)
+        {
+            if (string.IsNullOrWhiteSpace(query)) return Result.Fail("Missing name.");
+            if (Interop.Loaded.Count == 0) return Result.Fail("No interop assemblies found in the SOLIDWORKS installation.");
+            limit = limit <= 0 ? 60 : limit;
+            var sb = new StringBuilder();
+            string typeName = query, member = null;
+            int dot = query.LastIndexOf('.');
+            if (dot > 0) { typeName = query.Substring(0, dot); member = query.Substring(dot + 1); }
+            var t = FindType(typeName);
+            if (t != null && member != null)
+            {
+                foreach (var m in Methods(t).Where(x => x.Name.Equals(member, StringComparison.OrdinalIgnoreCase)).Distinct())
+                    sb.Append(Signature(m)).Append('\n');
+                foreach (var p in Props(t).Where(x => x.Name.Equals(member, StringComparison.OrdinalIgnoreCase)).Distinct())
+                    sb.Append(PropSig(p)).Append('\n');
+                if (sb.Length == 0) return Result.Fail(t.Name + " has no member " + member + ". Try sw_api_reflect name=" + t.Name + " filter=" + member);
+                sb.Append("(docs: sw_docs_search \"" + member + " " + t.Name + "\" scope=api)");
+                return Result.Text(sb.ToString());
+            }
+            if (t != null && dot < 0)
+            {
+                if (t.IsEnum)
+                {
+                    sb.Append("enum ").Append(t.Name).Append(" (").Append(t.Assembly.GetName().Name).Append(")\n");
+                    foreach (var n in Enum.GetNames(t).Where(x => filter == null || x.IndexOf(filter, StringComparison.OrdinalIgnoreCase) >= 0).Take(limit * 3))
+                        sb.Append(n).Append(" = ").Append(System.Convert.ToInt64(Enum.Parse(t, n))).Append('\n');
+                    return Result.Text(sb.ToString());
+                }
+                var ms = Methods(t).Where(m => filter == null || m.Name.IndexOf(filter, StringComparison.OrdinalIgnoreCase) >= 0)
+                    .GroupBy(m => Signature(m)).Select(g => g.First()).OrderBy(m => m.Name).ToList();
+                var ps = Props(t).Where(p => filter == null || p.Name.IndexOf(filter, StringComparison.OrdinalIgnoreCase) >= 0)
+                    .GroupBy(p => p.Name).Select(g => g.First()).OrderBy(p => p.Name).ToList();
+                sb.Append(t.IsInterface ? "interface " : "class ").Append(t.Name).Append(" (").Append(t.Assembly.GetName().Name).Append("): ")
+                  .Append(ms.Count).Append(" methods, ").Append(ps.Count).Append(" properties").Append(filter != null ? " matching '" + filter + "'" : "").Append('\n');
+                int k = 0;
+                foreach (var p in ps) { if (k++ >= limit) break; sb.Append("  ").Append(PropSig(p)).Append('\n'); }
+                foreach (var m in ms) { if (k++ >= limit) break; sb.Append("  ").Append(Signature(m)).Append('\n'); }
+                if (k >= limit) sb.Append("… more: use filter= or raise limit\n");
+                return Result.Text(sb.ToString());
+            }
+            // Fuzzy: type names, then member names across every type.
+            var q = query.ToLowerInvariant();
+            var tl = Types.Values.Where(x => x.Name.ToLowerInvariant().Contains(q)).Select(x => x.Name).Distinct().OrderBy(x => x.Length).Take(20).ToList();
+            if (tl.Count > 0) sb.Append("types: ").Append(string.Join(", ", tl)).Append('\n');
+            var en = Types.Count > 0 ? enumMembers.Keys.Where(x => x.ToLowerInvariant().Contains(q)).OrderBy(x => x.Length).Take(15).Select(x => x + "=" + enumMembers[x].Value + " (" + enumMembers[x].Key.Name + ")").ToList() : new List<string>();
+            if (en.Count > 0) sb.Append("enum values: ").Append(string.Join(", ", en)).Append('\n');
+            var mem = Types.Values.Where(x => x.IsInterface && x.Name.StartsWith("I"))
+                .SelectMany(x => x.GetMethods().Where(m => !m.IsSpecialName).Select(m => x.Name + "." + m.Name)
+                    .Concat(x.GetProperties().Select(p => x.Name + "." + p.Name)))
+                .Where(x => x.Substring(x.IndexOf('.') + 1).ToLowerInvariant().Contains(q)).Distinct()
+                .OrderBy(x => x.Length).Take(30).ToList();
+            if (mem.Count > 0) sb.Append("members: ").Append(string.Join(", ", mem)).Append('\n');
+            if (sb.Length == 0) return Result.Fail("Nothing named like '" + query + "' in the interop assemblies. Try sw_docs_search.");
+            return Result.Text(sb.ToString());
+        }
+
+        // ------------------------------------------------------------------ object resolution
+        /// Base: app | doc | sel[:N] | feature:NAME | def:NAME | sketch:NAME | component:NAME | $key
+        /// then "/Member/Member()" segments (property get or zero-argument method), e.g. "doc/FeatureManager".
+        public static object Resolve(string target)
+        {
+            if (string.IsNullOrEmpty(target) || target == "doc") return Conn.Doc;
+            var parts = target.Split('/');
+            object o = Base(parts[0].Trim());
+            for (int i = 1; i < parts.Length; i++)
+            {
+                if (o == null) throw new InvalidOperationException("'" + string.Join("/", parts.Take(i)) + "' is null.");
+                o = Get(o, parts[i].Trim().TrimEnd(')').TrimEnd('('));
+            }
+            return o;
+        }
+
+        static object Base(string b)
+        {
+            if (b == "app") return Conn.App;
+            if (b == "doc") return Conn.Doc;
+            if (b.StartsWith("$")) { object v; if (!Sw.State.TryGetValue(b.Substring(1), out v)) throw new InvalidOperationException("No saved object " + b + ". Saved: " + string.Join(", ", Sw.State.Keys.Select(k => "$" + k))); return v; }
+            if (b == "sel" || b.StartsWith("sel:"))
+            {
+                int n = b.Length > 4 ? int.Parse(b.Substring(4)) : 1;
+                var sm = (SelectionMgr)Conn.Doc.SelectionManager;
+                if (sm.GetSelectedObjectCount2(-1) < n) throw new InvalidOperationException("Selection has " + sm.GetSelectedObjectCount2(-1) + " item(s).");
+                return sm.GetSelectedObject6(n, -1);
+            }
+            int c = b.IndexOf(':');
+            if (c > 0)
+            {
+                var kind = b.Substring(0, c);
+                var name = b.Substring(c + 1);
+                var doc = Conn.Doc;
+                if (kind == "feature" || kind == "def" || kind == "sketch")
+                {
+                    var f = Sw.Feature(doc, name);
+                    if (f == null) throw new InvalidOperationException("No feature named '" + name + "'.");
+                    return kind == "feature" ? f : kind == "def" ? f.GetDefinition() : f.GetSpecificFeature2();
+                }
+                if (kind == "component")
+                {
+                    var asm = doc as AssemblyDoc;
+                    if (asm == null) throw new InvalidOperationException("Active document is not an assembly.");
+                    var comp = asm.GetComponentByName(name);
+                    if (comp == null) throw new InvalidOperationException("No component '" + name + "' (use the instance name, e.g. 'Gear-1').");
+                    return comp;
+                }
+            }
+            throw new InvalidOperationException("Unknown target '" + b + "'. Use app, doc, sel[:N], feature:NAME, def:NAME, sketch:NAME, component:NAME or $saved.");
+        }
+
+        /// Name of the interop interface that best describes a COM object (e.g. "IFeature").
+        public static string ComName(object o)
+        {
+            if (o == null) return "null";
+            if (!Marshal.IsComObject(o)) return o.GetType().Name;
+            var t = ComType(o, null);
+            return t != null ? t.Name : "__ComObject";
+        }
+
+        static List<Type> comInterfaces;
+        static List<Type> ComInterfaces
+        {
+            get
+            {
+                if (comInterfaces != null) return comInterfaces;
+                comInterfaces = Types.Values.Distinct()
+                    .Where(t => t.IsInterface && t.IsImport && t.Name.StartsWith("I") && t.GetCustomAttributes(typeof(GuidAttribute), false).Length > 0)
+                    .ToList();
+                return comInterfaces;
+            }
+        }
+
+        /// Every interop interface the object answers to (QueryInterface over all known IIDs).
+        public static List<Type> Supported(object o)
+        {
+            var list = new List<Type>();
+            if (o == null || !Marshal.IsComObject(o)) return list;
+            IntPtr unk = Marshal.GetIUnknownForObject(o);
+            try
+            {
+                foreach (var t in ComInterfaces)
+                {
+                    Guid iid = t.GUID;
+                    IntPtr p;
+                    if (Marshal.QueryInterface(unk, ref iid, out p) == 0) { Marshal.Release(p); list.Add(t); }
+                }
+            }
+            finally { Marshal.Release(unk); }
+            return list;
+        }
+
+        /// IDispatch type info usually fails for SOLIDWORKS objects, so the type is found by QueryInterface:
+        /// the supported interface with the most members is the most specific one (IFace2 over IEntity…).
+        public static Type ComType(object o, string asType)
+        {
+            if (!string.IsNullOrEmpty(asType)) return FindType(asType);
+            if (o == null) return null;
+            if (!Marshal.IsComObject(o)) return o.GetType();
+            try
+            {
+                var n = Microsoft.VisualBasic.Information.TypeName(o);
+                if (n != null && n != "__ComObject" && n != "_ComObject") { var t = FindType(n); if (t != null) return t; }
+            }
+            catch { }
+            return Supported(o).OrderByDescending(t => t.GetMembers().Length).FirstOrDefault();
+        }
+
+        static object Get(object o, string member)
+        {
+            var t = ComType(o, null);
+            if (t != null)
+            {
+                var p = Props(t).FirstOrDefault(x => x.Name.Equals(member, StringComparison.OrdinalIgnoreCase) && x.GetIndexParameters().Length == 0);
+                if (p != null) return p.GetValue(o, null);
+                var m = Methods(t).FirstOrDefault(x => x.Name.Equals(member, StringComparison.OrdinalIgnoreCase) && x.GetParameters().Length == 0);
+                if (m != null) return m.Invoke(o, null);
+            }
+            // Late binding through IDispatch as a last resort
+            return o.GetType().InvokeMember(member, BindingFlags.GetProperty | BindingFlags.InvokeMethod, null, o, null);
+        }
+
+        // ------------------------------------------------------------------ formatting
+        public static string Format(object v, int max = 12)
+        {
+            if (v == null) return "null";
+            if (v is string) { var s = (string)v; return "\"" + (s.Length > 120 ? s.Substring(0, 120) + "…" : s) + "\""; }
+            if (v is double) return ((double)v).ToString("G6", CultureInfo.InvariantCulture);
+            if (v is float) return ((float)v).ToString("G6", CultureInfo.InvariantCulture);
+            if (v is bool) return (bool)v ? "true" : "false";
+            if (v is Array)
+            {
+                var a = (Array)v;
+                var items = a.Cast<object>().Take(max).Select(x => Format(x, 3));
+                return "[" + string.Join(", ", items) + (a.Length > max ? ", … (" + a.Length + ")" : "") + "]";
+            }
+            if (Marshal.IsComObject(v)) return "<" + ComName(v) + ">";
+            if (v is IConvertible) return System.Convert.ToString(v, CultureInfo.InvariantCulture);
+            return "<" + v.GetType().Name + ">";
+        }
+
+        // ------------------------------------------------------------------ sw_inspect
+        public static Result Inspect(string target, string asType, string filter, bool methods, string save, int limit)
+        {
+            var o = Resolve(target);
+            if (o == null) return Result.Text(target + " = null");
+            if (!string.IsNullOrEmpty(save)) Sw.State[save.TrimStart('$')] = o;
+            limit = limit <= 0 ? 60 : limit;
+            var t = ComType(o, asType);
+            var sb = new StringBuilder();
+            sb.Append(target).Append(" : ").Append(ComName(o)).Append(t != null && t.Name != ComName(o) ? " (as " + t.Name + ")" : "").Append('\n');
+            if (t == null) { sb.Append("No interop type found; pass as=<InterfaceName>."); return Result.Text(sb.ToString()); }
+            if (!Marshal.IsComObject(o) && !(o is Array)) { sb.Append("value: ").Append(Format(o, 40)); return Result.Text(sb.ToString()); }
+            int k = 0;
+            foreach (var p in Props(t).GroupBy(x => x.Name).Select(g => g.First()).OrderBy(x => x.Name))
+            {
+                if (filter != null && p.Name.IndexOf(filter, StringComparison.OrdinalIgnoreCase) < 0) continue;
+                if (k++ >= limit) { sb.Append("… more: filter= or limit=\n"); break; }
+                if (!p.CanRead || p.GetIndexParameters().Length > 0) { sb.Append("  ").Append(PropSig(p)).Append('\n'); continue; }
+                string val;
+                try { val = Format(p.GetValue(o, null)); }
+                catch (Exception e) { var ie = e.InnerException ?? e; val = "(" + ie.GetType().Name + ")"; }
+                sb.Append("  ").Append(p.Name).Append(" = ").Append(val).Append(p.CanWrite ? "" : "  (read-only)").Append('\n');
+            }
+            if (methods)
+            {
+                var ms = Methods(t).Where(m => filter == null || m.Name.IndexOf(filter, StringComparison.OrdinalIgnoreCase) >= 0)
+                    .Select(m => m.Name).Distinct().OrderBy(x => x).ToList();
+                sb.Append("methods (").Append(ms.Count).Append("): ").Append(string.Join(", ", ms.Take(limit * 2))).Append('\n');
+                sb.Append("(signature: sw_api_reflect name=").Append(t.Name).Append(".<Method>)\n");
+            }
+            if (!string.IsNullOrEmpty(save)) sb.Append("saved as $").Append(save.TrimStart('$')).Append('\n');
+            return Result.Text(sb.ToString());
+        }
+
+        // ------------------------------------------------------------------ argument conversion
+        static readonly Regex Unit = new Regex(@"^\s*(-?[0-9]*\.?[0-9]+(?:[eE][-+]?[0-9]+)?)\s*(mm|cm|m|in|inch|ft|deg|rad|°)?\s*$", RegexOptions.Compiled);
+
+        /// "20mm" -> 0.02, "1.5in" -> 0.0381, "30deg" -> 0.5236. Plain numbers are taken as SI (meters, radians).
+        public static bool TryUnits(string s, out double v)
+        {
+            v = 0;
+            var m = Unit.Match(s ?? "");
+            if (!m.Success) return false;
+            v = double.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture);
+            switch (m.Groups[2].Value)
+            {
+                case "mm": v /= 1000; break;
+                case "cm": v /= 100; break;
+                case "in": case "inch": v *= 0.0254; break;
+                case "ft": v *= 0.3048; break;
+                case "deg": case "°": v *= Math.PI / 180; break;
+            }
+            return true;
+        }
+
+        static int EnumValue(string s)
+        {
+            int total = 0;
+            foreach (var part in s.Split('|').Select(x => x.Trim()))
+            {
+                int n;
+                if (int.TryParse(part, out n)) { total |= n; continue; }
+                var dummy = Types;
+                KeyValuePair<Type, int> e;
+                if (!enumMembers.TryGetValue(part, out e)) throw new ArgumentException("Unknown enum value '" + part + "' (sw_api_reflect name=" + part + ").");
+                total |= e.Value;
+            }
+            return total;
+        }
+
+        public static object Convert(object j, Type t)
+        {
+            if (t.IsByRef) t = t.GetElementType();
+            if (j == null) return t.IsValueType ? Activator.CreateInstance(t) : null;
+            var s = j as string;
+            if (s != null && (s.StartsWith("$") || s.StartsWith("feature:") || s.StartsWith("component:") || s.StartsWith("sel") || s == "doc" || s == "app")
+                && (t == typeof(object) || t.IsInterface)) return Resolve(s);
+            if (t == typeof(double) || t == typeof(float))
+            {
+                double v;
+                if (s != null) { if (!TryUnits(s, out v)) throw new ArgumentException("Not a number: '" + s + "'"); }
+                else v = System.Convert.ToDouble(j, CultureInfo.InvariantCulture);
+                return t == typeof(float) ? (object)(float)v : v;
+            }
+            if (t == typeof(int) || t == typeof(short) || t == typeof(long) || t.IsEnum)
+            {
+                long v = s != null ? EnumValue(s) : System.Convert.ToInt64(j, CultureInfo.InvariantCulture);
+                if (t.IsEnum) return Enum.ToObject(t, v);
+                return System.Convert.ChangeType(v, t, CultureInfo.InvariantCulture);
+            }
+            if (t == typeof(bool)) return s != null ? s.Equals("true", StringComparison.OrdinalIgnoreCase) : System.Convert.ToBoolean(j);
+            if (t == typeof(string)) return s ?? System.Convert.ToString(j, CultureInfo.InvariantCulture);
+            var arr = j as object[];
+            if (arr == null && j is System.Collections.ArrayList) arr = ((System.Collections.ArrayList)j).ToArray();
+            if (arr != null)
+            {
+                if (t.IsArray) { var et = t.GetElementType(); var a = Array.CreateInstance(et, arr.Length); for (int i = 0; i < arr.Length; i++) a.SetValue(Convert(arr[i], et), i); return a; }
+                // VARIANT: numbers -> double[], strings that name objects -> object[], other strings -> string[], ints marked "int:" -> int[]
+                if (arr.All(x => x is string && ((string)x).StartsWith("$") || x is string && ((string)x).Contains(":"))) return arr.Select(x => Resolve((string)x)).ToArray();
+                if (arr.All(x => x is string && !TryUnits((string)x, out dummyD))) return arr.Cast<string>().ToArray();
+                return arr.Select(x => (double)Convert(x, typeof(double))).ToArray();
+            }
+            if (t == typeof(object))
+            {
+                if (s != null) { double v; return TryUnits(s, out v) ? (object)v : s; }
+                return j is decimal ? (object)System.Convert.ToDouble(j) : j;
+            }
+            throw new ArgumentException("Cannot convert " + Format(j) + " to " + Short(t));
+        }
+        static double dummyD;
+
+        // ------------------------------------------------------------------ sw_call
+        /// Calls method (or sets properties) on the object at target. args are matched to parameter names (case-insensitive).
+        public static Result Call(string target, string method, Dictionary<string, object> args, Dictionary<string, object> set, string save, string asType)
+        {
+            var o = Resolve(target);
+            if (o == null) return Result.Fail(target + " is null.");
+            var t = ComType(o, asType);
+            if (t == null) return Result.Fail("Cannot find the interop type of " + target + " (" + ComName(o) + "); pass as=<Interface>.");
+            var sb = new StringBuilder();
+            if (set != null)
+                foreach (var kv in set)
+                {
+                    var p = Props(t).FirstOrDefault(x => x.Name.Equals(kv.Key, StringComparison.OrdinalIgnoreCase) && x.CanWrite);
+                    if (p == null) return Result.Fail(t.Name + " has no writable property " + kv.Key + ".");
+                    p.SetValue(o, Convert(kv.Value, p.PropertyType), null);
+                    sb.Append(p.Name).Append(" = ").Append(Format(p.GetValue(o, null))).Append('\n');
+                }
+            if (string.IsNullOrEmpty(method)) return Result.Text(sb.Length > 0 ? sb.ToString() : "Nothing to do: give method or set.");
+            args = args ?? new Dictionary<string, object>();
+            var cands = Methods(t).Where(m => m.Name.Equals(method, StringComparison.OrdinalIgnoreCase)).GroupBy(Signature).Select(g => g.First()).ToList();
+            if (cands.Count == 0)
+            {
+                var prop = Props(t).FirstOrDefault(x => x.Name.Equals(method, StringComparison.OrdinalIgnoreCase));
+                if (prop != null && prop.CanRead && prop.GetIndexParameters().Length == 0) return Finish(sb, prop.GetValue(o, null), save, null, null);
+                return Result.Fail(t.Name + " has no method " + method + ". Try sw_api_reflect name=" + t.Name + " filter=" + method);
+            }
+            var keys = new HashSet<string>(args.Keys, StringComparer.OrdinalIgnoreCase);
+            var mi = cands.OrderBy(m => m.GetParameters().Count(p => !keys.Contains(p.Name) && !p.IsOut)).ThenBy(m => m.GetParameters().Length).First();
+            var ps = mi.GetParameters();
+            var missing = ps.Where(p => !keys.Contains(p.Name) && !p.IsOut && !p.IsOptional).Select(p => p.Name).ToList();
+            var unknown = keys.Where(k => !ps.Any(p => p.Name.Equals(k, StringComparison.OrdinalIgnoreCase))).ToList();
+            // Unknown names are an error; missing ones get 0 / false / "" / null and are reported, so long
+            // signatures (FeatureExtrusion3 has 23 parameters) only need the arguments that matter.
+            if (unknown.Count > 0 || (missing.Count > 0 && args.Count == 0 && ps.Length > 0))
+                return Result.Fail((unknown.Count > 0 ? "Unknown: " + string.Join(", ", unknown) + ". " : "Give args. ") + "Signature: " + Signature(mi));
+            if (missing.Count > 0) sb.Append("defaulted: ").Append(string.Join(", ", missing)).Append(" | ");
+            var values = new object[ps.Length];
+            for (int i = 0; i < ps.Length; i++)
+            {
+                var key = args.Keys.FirstOrDefault(k => k.Equals(ps[i].Name, StringComparison.OrdinalIgnoreCase));
+                if (key != null) values[i] = Convert(args[key], ps[i].ParameterType);
+                else if (ps[i].IsOptional && ps[i].DefaultValue != DBNull.Value) values[i] = ps[i].DefaultValue;
+                else values[i] = ps[i].ParameterType == typeof(string) ? "" : Convert(null, ps[i].ParameterType);
+            }
+            object ret;
+            try { ret = mi.Invoke(o, values); }
+            catch (TargetInvocationException e) { var ie = e.InnerException ?? e; return Result.Fail(mi.Name + " threw " + ie.GetType().Name + ": " + ie.Message); }
+            var outs = ps.Where(p => p.ParameterType.IsByRef).Select(p => p.Name + "=" + Format(values[Array.IndexOf(ps, p)])).ToList();
+            return Finish(sb, ret, save, mi, outs);
+        }
+
+        static Result Finish(StringBuilder sb, object ret, string save, MethodInfo mi, List<string> outs)
+        {
+            sb.Append(mi != null && mi.ReturnType == typeof(void) ? "ok" : "-> " + Format(ret, 20));
+            var feat = ret as Feature;
+            if (feat != null) { bool w; int ec = feat.GetErrorCode2(out w); sb.Append(" ").Append(feat.Name).Append(" [").Append(feat.GetTypeName2()).Append("]").Append(ec != 0 ? (w ? " WARNING " : " ERROR ") + (swFeatureError_e)ec : ""); }
+            if (outs != null && outs.Count > 0) sb.Append("  out: ").Append(string.Join(", ", outs));
+            if (ret != null && (Marshal.IsComObject(ret) || ret is Array))
+            {
+                Sw.State["last"] = ret;
+                if (!string.IsNullOrEmpty(save)) Sw.State[save.TrimStart('$')] = ret;
+                sb.Append("  (saved as $").Append(string.IsNullOrEmpty(save) ? "last" : save.TrimStart('$')).Append(")");
+            }
+            return Result.Text(sb.ToString(), false) ;
+        }
+
+        // ------------------------------------------------------------------ sw_feature
+        /// Create: type (swFeatureNameID_e name, e.g. "swFmFillet" or "Fillet"), optional select, set, calls.
+        /// Modify: modify = feature name; set/calls apply to its definition, then ModifyDefinition.
+        public static Result Feature(string type, string modify, object[] select, Dictionary<string, object> set, object[] calls, string name)
+        {
+            var doc = Conn.Doc;
+            var fm = doc.FeatureManager;
+            object def;
+            Feature existing = null;
+            if (!string.IsNullOrEmpty(modify))
+            {
+                existing = Sw.Feature(doc, modify);
+                if (existing == null) return Result.Fail("No feature named '" + modify + "'.");
+                def = existing.GetDefinition();
+                if (def == null) return Result.Fail(modify + " has no definition object (use sw_call on feature:" + modify + ").");
+                var acc = Methods(ComType(def, null)).FirstOrDefault(m => m.Name == "AccessSelections");
+                if (acc != null) acc.Invoke(def, new object[] { doc, null });
+            }
+            else
+            {
+                if (string.IsNullOrEmpty(type)) return Result.Fail("Give type (swFeatureNameID_e, e.g. swFmFillet) or modify.");
+                var enumName = type.StartsWith("sw") ? type : "swFm" + type;
+                int id;
+                try { id = EnumValue(enumName); } catch { return Result.Fail("Unknown feature type " + enumName + ". List: sw_api_reflect name=swFeatureNameID_e filter=<word>"); }
+                if (select != null) { var e = Sw.SelectSpec(doc, select); if (e != null) return Result.Fail(e); }
+                def = fm.CreateDefinition(id);
+                if (def == null) return Result.Fail("CreateDefinition(" + enumName + ") returned null: this type is created with an Insert*/Feature* method instead. " +
+                    "Find it with sw_docs_search scope=api and call it with sw_call target=doc/FeatureManager.");
+            }
+            var t = ComType(def, null);
+            var sb = new StringBuilder("definition: " + (t == null ? ComName(def) : t.Name) + "\n");
+            Sw.State["def"] = def;
+            if (calls != null)
+                foreach (Dictionary<string, object> c in calls)
+                {
+                    object m, a, sv;
+                    c.TryGetValue("method", out m); c.TryGetValue("args", out a); c.TryGetValue("save", out sv);
+                    var r = Call("$def", (string)m, a as Dictionary<string, object>, null, sv as string, null);
+                    sb.Append((string)m).Append(": ").Append(r.Texts[0]).Append('\n');
+                    if (r.IsError) { if (existing != null) Release(existing, def, doc); return Result.Fail(sb.ToString()); }
+                }
+            if (set != null)
+            {
+                var r = Call("$def", null, null, set, null, null);
+                if (r.IsError) { if (existing != null) Release(existing, def, doc); return Result.Fail(sb + r.Texts[0]); }
+                sb.Append(r.Texts[0].TrimEnd()).Append('\n');
+            }
+            Feature f;
+            if (existing != null)
+            {
+                bool ok = existing.ModifyDefinition(def, doc, null);
+                if (!ok) { Release(existing, def, doc); return Result.Fail(sb + "ModifyDefinition returned false."); }
+                f = existing;
+            }
+            else
+            {
+                f = (Feature)fm.CreateFeature(def);
+                if (f == null) return Result.Fail(sb + "CreateFeature returned null. Check the selections (sw_selection) and required properties (sw_docs_search the *FeatureData interface).");
+            }
+            if (!string.IsNullOrEmpty(name)) f.Name = name;
+            bool warn; int err = f.GetErrorCode2(out warn);
+            sb.Append(existing != null ? "modified: " : "created: ").Append(f.Name).Append(" [").Append(f.GetTypeName2()).Append("]")
+              .Append(err != 0 ? (warn ? " WARNING " : " ERROR ") + (swFeatureError_e)err : "");
+            doc.ClearSelection2(true);
+            return Result.Text(sb.ToString(), err != 0 && !warn);
+        }
+
+        static void Release(Feature f, object def, ModelDoc2 doc)
+        {
+            var rel = Methods(ComType(def, null)).FirstOrDefault(m => m.Name == "ReleaseSelectionAccess");
+            if (rel != null) try { rel.Invoke(def, null); } catch { }
+        }
+    }
+}

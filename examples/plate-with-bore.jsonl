@@ -1,0 +1,6 @@
+{"tool":"sw_file","args":{"action":"new","kind":"part","units":"mm"}}
+{"tool":"sw_sketch","args":{"plane":"front","entities":[{"id":"r","crect":[0,0,40,25]},{"id":"h","circle":[0,0,10]}],"relations":[["coincident","r.center","origin"],["coincident","h.center","origin"]],"dims":[{"of":["r.0"],"value":80,"name":"Length"},{"of":["r.1"],"value":50,"name":"Width"},{"of":["h"],"value":20,"name":"Bore"}],"name":"Profile"}}
+{"tool":"sw_call","args":{"target":"doc/FeatureManager","method":"FeatureExtrusion3","select":[{"name":"Profile"}],"args":{"Sd":true,"T1":"swEndCondBlind","D1":"12mm","Merge":true,"UseFeatScope":true,"UseAutoSelect":true}}}
+{"tool":"sw_feature","args":{"modify":"Boss-Extrude1","calls":[{"method":"SetDepth","args":{"Forward":true,"Depth":"15mm"}}]}}
+{"tool":"sw_check","args":{}}
+{"tool":"sw_measure","args":{}}

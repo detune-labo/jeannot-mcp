@@ -1,0 +1,168 @@
+// Tool catalogue (kept terse: the list is sent to the model on every session), dispatch, resources and prompts.
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Text;
+
+namespace Jeannot
+{
+    public static class Tools
+    {
+        static Dictionary<string, object> P(string type, string desc) { return new Dictionary<string, object> { { "type", type }, { "description", desc } }; }
+        static Dictionary<string, object> S(params object[] kv)
+        {
+            var props = new Dictionary<string, object>();
+            var req = new List<string>();
+            for (int i = 0; i + 2 < kv.Length + 1; i += 3)
+            {
+                var name = (string)kv[i];
+                if (name.EndsWith("!")) { name = name.TrimEnd('!'); req.Add(name); }
+                props[name] = P((string)kv[i + 1], (string)kv[i + 2]);
+            }
+            var s = new Dictionary<string, object> { { "type", "object" }, { "properties", props } };
+            if (req.Count > 0) s["required"] = req.ToArray();
+            return s;
+        }
+        static Dictionary<string, object> T(string name, string desc, Dictionary<string, object> schema, bool readOnly = false)
+        {
+            var t = new Dictionary<string, object> { { "name", name }, { "description", desc }, { "inputSchema", schema ?? S() } };
+            if (readOnly) t["annotations"] = new Dictionary<string, object> { { "readOnlyHint", true } };
+            return t;
+        }
+
+        public static object[] List() { return new object[] {
+                T("sw_status", "SOLIDWORKS version, open documents, units, workspace, docs index state, saved $objects.", null, true),
+                T("sw_docs_search", "Search installed SOLIDWORKS docs (API, user help, tutorials) and recipes/guides. One line per hit.", S("query!", "string", "Words or an API name", "scope", "string", "all|api|ui|tutorial|recipe|guide (default all)", "n", "integer", "Max hits (10)"), true),
+                T("sw_docs_read", "Read a docs page (dN from search/toc), recipe/NAME or guide/NAME. Long pages: ask one section.", S("id!", "string", "dN | recipe/NAME | guide/NAME", "section", "string", "Heading substring: syntax, parameters, remarks, example…"), true),
+                T("sw_docs_toc", "Browse the official tables of contents to discover features and API areas.", S("node", "string", "Empty = books; scope/book (ui/sldworks); tN = children"), true),
+                T("sw_api_reflect", "Exact API signatures from the installed interop: type (members), Type.Member (overloads), enum (values), or a fuzzy name.", S("name!", "string", "IFeatureManager, IFeatureManager.FeatureExtrusion3, swEndConditions_e, weldment", "filter", "string", "Member/value substring"), true),
+                T("sw_inspect", "Live object: type and property values. Target: app|doc|sel[:N]|feature:NAME|def:NAME (feature data)|sketch:NAME|component:NAME|$saved, then /Member to walk.", S("target!", "string", "e.g. def:Boss-Extrude1, doc/FeatureManager, sel:1", "filter", "string", "Property substring", "methods", "boolean", "Also list method names", "save", "string", "Keep it as $name"), true),
+                T("sw_call", "Call any API method / set properties on a target (as sw_inspect). Args by parameter name, missing ones default; '20mm' '30deg' and enum names ok. Results kept as $last.", S("target", "string", "Default doc. e.g. doc/FeatureManager, doc/SketchManager, doc/Extension, app, $obj", "method", "string", "Method or property name", "args", "object", "{paramName: value}", "set", "object", "{Property: value} set before the call", "select", "array", "Selection first (as sw_feature)", "save", "string", "Keep result as $name")),
+                T("sw_feature", "Create (type) or modify (modify) any feature via its FeatureData: select -> definition -> calls/set -> create/modify.", S("type", "string", "swFeatureNameID_e, e.g. swFmFillet, swFmLPattern, swFmBaseFlange", "modify", "string", "Existing feature name", "select", "array", "[{name,type}|{type,at:[x,y,z]}|{ref:'$x'}|{origin:true}] each with optional mark", "calls", "array", "[{method, args}] e.g. Initialize", "set", "object", "{Property: value}", "name", "string", "Rename the result")),
+                T("sw_sketch", "Declarative sketch: entities, relations and named dimensions in one call; reports fully/under/over defined.", S("plane", "string", "front|top|right|<plane name> (default front)", "face", "array", "[x,y,z] point on a face instead of a plane", "edit", "string", "Edit an existing sketch", "units", "string", "mm|in|m for bare numbers (default document units)", "entities", "array", "[{id, line|cline:[x1,y1,x2,y2] | circle:[cx,cy,r] | arc:[cx,cy,x1,y1,x2,y2,dir] | arc3 | point:[x,y] | rect|crect:[x1,y1,x2,y2] | polygon:[cx,cy,vx,vy,n] | spline:[x,y,...], construction?}]", "relations", "array", "[[\"horizontal\",\"l1\"], [\"coincident\",\"l1.start\",\"origin\"], [\"tangent\",\"l1\",\"a1\"] …] refs: id, id.start|end|center, id.N, origin, $obj", "dims", "array", "[{of:[refs], value, name, dir:h|v, at:[x,y]}]", "name", "string", "Sketch name", "close", "boolean", "Exit the sketch (default true)")),
+                T("sw_run", "Run C# 5 with the full API (all installed interops). In scope: swApp, doc, P(x), Sw helpers (Sw.Mm, Sw.Plane, Sw.Sel, Sw.State…). Full control: use with care.", S("code", "string", "Method body, or a file with 'public static void Run(SldWorks swApp, ModelDoc2 doc, TextWriter output)'", "file", "string", "Script path (workspace-relative ok)")),
+                T("sw_addin", "List add-ins (Simulation, Flow, Routing, CAM, Design Checker…) with their state, or load/unload one. Load before using its API.", S("load", "string", "Title, ProgID, GUID or DLL", "unload", "string", "Same")),
+                T("sw_command", "Run a UI command (swCommands_e name/number, opens its PropertyManager) or a macro (.swp/.swb/.dll).", S("command", "string", "e.g. Extrude or 2010", "macro", "string", "Macro path", "procedure", "string", "Macro procedure (main)")),
+                T("sw_tree", "FeatureManager tree, one line per feature with errors.", S("sub", "boolean", "Include sub-features", "filter", "string", "Type or name substring"), true),
+                T("sw_check", "Problems only: rebuild errors, under/over-defined sketches, unfolding, assembly constraints/interferences, dangling drawing annotations.", S("unfold", "boolean", "Test every sheet-metal flat pattern", "interference", "boolean", "Run interference detection")),
+                T("sw_measure", "Mass, volume, bounding box, material, configurations, custom properties.", S("bodies", "boolean", "List solid bodies"), true),
+                T("sw_view", "PNG of the active document, background cropped.", S("view", "string", "iso|front|top|right|back|left|bottom|dimetric|trimetric|current|grid (4 views)", "width", "integer", "Pixels (800)", "path", "string", "Save inside the workspace", "region", "array", "Drawings: [x1,y1,x2,y2] sheet mm to zoom into (read details)"), true),
+                T("sw_selection", "What the user selected in SOLIDWORKS: type, SelectByID2 string, point, face/edge geometry. Kept as $sel1…", null, true),
+                T("sw_journal", "Learn a manual action: the API calls SOLIDWORKS recorded in its journal. mark=true first, user acts, then since_mark=true.", S("mark", "boolean", "Remember the current end", "since_mark", "boolean", "Only what came after the mark", "macro", "string", "Read a recorded .swb macro instead"), true),
+                T("sw_learn", "Save a verified recipe (purpose, tested code, traps, source) to the user's knowledge base, searchable later.", S("name!", "string", "kebab-case id", "title", "string", "One-line title", "body!", "string", "Markdown")),
+                T("sw_file", "new | open (STEP/IGES/… import) | save (native, or export by extension: .step .pdf .dxf .stl …) | close | activate.", S("action!", "string", "new|open|save|close|activate", "path", "string", "File path or document title (activate)", "kind", "string", "new: part|assembly|drawing", "units", "string", "new: mm|in", "read_only", "boolean", "open read-only", "copy", "boolean", "save a copy", "all", "boolean", "close all")), };
+        } 
+
+        static string Str(Dictionary<string, object> a, string k) { object v; return a.TryGetValue(k, out v) && v != null ? Convert.ToString(v, CultureInfo.InvariantCulture) : null; }
+        static bool Bool(Dictionary<string, object> a, string k, bool def = false) { object v; return a.TryGetValue(k, out v) && v is bool ? (bool)v : def; }
+        static int Int(Dictionary<string, object> a, string k, int def = 0) { object v; return a.TryGetValue(k, out v) && v != null ? Convert.ToInt32(v, CultureInfo.InvariantCulture) : def; }
+        static object[] Arr(Dictionary<string, object> a, string k) { object v; return a.TryGetValue(k, out v) ? v as object[] : null; }
+        static Dictionary<string, object> Obj(Dictionary<string, object> a, string k) { object v; return a.TryGetValue(k, out v) ? v as Dictionary<string, object> : null; }
+
+        public static Result Call(string name, Dictionary<string, object> a)
+        {
+            try
+            {
+                switch (name)
+                {
+                    case "sw_status": return Model.Status();
+                    case "sw_docs_search": return Docs.Search(Str(a, "query"), Str(a, "scope") ?? "all", Int(a, "n", 10), Bool(a, "snippets"));
+                    case "sw_docs_read": return Docs.Read(Str(a, "id"), Str(a, "section"), Int(a, "max"));
+                    case "sw_docs_toc": return Docs.Browse(Str(a, "node"), Int(a, "max"));
+                    case "sw_api_reflect": return Reflect.ApiReflect(Str(a, "name"), Str(a, "filter"), Int(a, "limit"));
+                    case "sw_inspect": return Reflect.Inspect(Str(a, "target"), Str(a, "as"), Str(a, "filter"), Bool(a, "methods"), Str(a, "save"), Int(a, "limit"));
+                    case "sw_call":
+                        if (Arr(a, "select") != null) { var e = Sw.SelectSpec(Conn.Doc, Arr(a, "select")); if (e != null) return Result.Fail(e); }
+                        return Reflect.Call(Str(a, "target") ?? "doc", Str(a, "method"), Obj(a, "args"), Obj(a, "set"), Str(a, "save"), Str(a, "as"));
+                    case "sw_feature": return Reflect.Feature(Str(a, "type"), Str(a, "modify"), Arr(a, "select"), Obj(a, "set"), Arr(a, "calls"), Str(a, "name"));
+                    case "sw_sketch": return Model.Sketch(a);
+                    case "sw_run": return Model.Run(Str(a, "code"), Str(a, "file"), Int(a, "max"));
+                    case "sw_addin": return Model.AddIn(Str(a, "load"), Str(a, "unload"));
+                    case "sw_command": return Model.Command(Str(a, "command"), Str(a, "macro"), Str(a, "module"), Str(a, "procedure"));
+                    case "sw_tree": return Model.Tree(Bool(a, "sub"), Str(a, "filter"), Int(a, "limit"));
+                    case "sw_check": return Model.Check(Bool(a, "unfold"), Bool(a, "interference"));
+                    case "sw_measure": return Model.Measure(Bool(a, "bodies"));
+                    case "sw_view": return Model.View(Str(a, "view"), Int(a, "width"), Str(a, "path"), Bool(a, "clean", true), Arr(a, "region") == null ? null : Arr(a, "region").Select(x => System.Convert.ToDouble(x, System.Globalization.CultureInfo.InvariantCulture)).ToArray());
+                    case "sw_selection": return Model.Selection();
+                    case "sw_journal": return Model.Journal(Int(a, "lines"), Bool(a, "mark"), Bool(a, "since_mark"), Bool(a, "raw"), Str(a, "macro"));
+                    case "sw_learn": return Model.Learn(Str(a, "name"), Str(a, "title"), Str(a, "body"), Str(a, "tags"));
+                    case "sw_file": return Model.File_(Str(a, "action"), Str(a, "path"), Bool(a, "read_only"), Bool(a, "copy"), Bool(a, "all"), Str(a, "kind"), Str(a, "units"));
+                    default: return Result.Fail("Unknown tool: " + name);
+                }
+            }
+            catch (Exception e)
+            {
+                var ie = e is TargetInvocationException && e.InnerException != null ? e.InnerException : e;
+                return Result.Fail(ie.GetType().Name + ": " + ie.Message);
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------------- resources: guides and recipes as markdown
+    public static class Resources
+    {
+        public static object[] List()
+        {
+            var l = new List<object> { R("jeannot://guide", "guide", "How to use Jeannot (read first)") };
+            foreach (var n in Docs.Notes()) l.Add(R("jeannot://" + n.Id, n.Id, n.Title));
+            return l.ToArray();
+        }
+
+        static Dictionary<string, object> R(string uri, string name, string desc)
+        {
+            return new Dictionary<string, object> { { "uri", uri }, { "name", name }, { "description", desc }, { "mimeType", "text/markdown" } };
+        }
+
+        public static Dictionary<string, object> Read(string uri)
+        {
+            if (uri == null || !uri.StartsWith("jeannot://")) return null;
+            var id = uri.Substring("jeannot://".Length);
+            if (id == "guide") id = "guide/usage";
+            var n = Docs.Notes().FirstOrDefault(x => x.Id == id);
+            if (n == null) return null;
+            return new Dictionary<string, object> { { "uri", uri }, { "mimeType", "text/markdown" }, { "text", File.ReadAllText(n.File, Encoding.UTF8) } };
+        }
+    }
+
+    // ---------------------------------------------------------------------- prompts: workflows offered to the user
+    public static class Prompts
+    {
+        static readonly string[][] All = {
+            new[] { "model-part", "Model a part from a description or drawing, with design intent and fully defined sketches.", "what",
+                "Model this part in SOLIDWORKS: {what}\n\nWork like a careful designer: read guide/modeling first. Decide the design intent (origin, symmetry, " +
+                "what must stay parametric). For each feature: look up anything unfamiliar (sw_docs_search ui/api/recipe), build with sw_sketch " +
+                "(fully defined, named dimensions) and sw_feature/sw_call/sw_run, then sw_check and sw_view. Finish with sw_measure and a short summary of the tree and assumptions." },
+            new[] { "production-drawing", "Make a manufacturing drawing of the active part or assembly.", "standard",
+                "Make a production drawing of the active model. Standard: {standard} (default ISO, first-angle). Read guide/drafting-standards first. " +
+                "Choose views and scale, dimension for manufacturing (functional dimensions, no redundancy, tolerances where needed), add title block data, " +
+                "BOM/balloons for assemblies. Verify with sw_check (no dangling annotations) and sw_view. Export PDF with sw_file save." },
+            new[] { "learn-action", "Learn how to do something new in SOLIDWORKS and save it as a recipe.", "action",
+                "Goal: learn how to '{action}' through the API. 1) sw_docs_search scope=ui (what it is, options) 2) scope=api and tutorial 3) sw_api_reflect for signatures " +
+                "4) try it on a small test model, verify with sw_check/sw_view/sw_inspect 5) if no API is found, ask me to do it once by hand: sw_journal mark=true, then since_mark=true " +
+                "6) save the verified procedure with sw_learn (purpose, code, traps, source ids)." },
+            new[] { "review-model", "Critique the active model or drawing against design and drafting good practice.", "focus",
+                "Review the active document. Focus: {focus}. Use sw_tree, sw_check, sw_measure, sw_view (grid) and sw_inspect. Compare against guide/modeling, " +
+                "guide/drafting-standards and the process guide that applies. Report concrete findings with evidence, most important first; do not change the model." },
+        };
+
+        public static object[] List()
+        {
+            return All.Select(p => (object)new Dictionary<string, object> { { "name", p[0] }, { "description", p[1] },
+                { "arguments", new object[] { new Dictionary<string, object> { { "name", p[2] }, { "description", p[2] }, { "required", false } } } } }).ToArray();
+        }
+
+        public static Dictionary<string, object> Get(string name, Dictionary<string, object> args)
+        {
+            var p = All.FirstOrDefault(x => x[0] == name);
+            if (p == null) return null;
+            object v = null;
+            if (args != null) args.TryGetValue(p[2], out v);
+            var text = p[3].Replace("{" + p[2] + "}", v as string ?? "(ask me)");
+            return new Dictionary<string, object> { { "description", p[1] }, { "messages", new object[] {
+                new Dictionary<string, object> { { "role", "user" }, { "content", new Dictionary<string, object> { { "type", "text" }, { "text", text } } } } } } };
+        }
+    }
+}

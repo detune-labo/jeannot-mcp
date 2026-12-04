@@ -1,0 +1,945 @@
+// Tools that talk to the running SOLIDWORKS: status, scripts, commands, sketches, tree, checks, measuring,
+// screenshots, selection, journal, files and learned recipes.
+using System;
+using System.CodeDom.Compiler;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Security.Cryptography;
+using System.Text;
+using Microsoft.CSharp;
+using SolidWorks.Interop.sldworks;
+using SolidWorks.Interop.swconst;
+
+namespace Jeannot
+{
+    public static class Model
+    {
+        static string N(double v) { return v.ToString("0.###", CultureInfo.InvariantCulture); }
+
+        // ------------------------------------------------------------------ sw_status
+        public static Result Status()
+        {
+            var sb = new StringBuilder();
+            var app = Conn.App;
+            sb.Append("SOLIDWORKS ").Append(app.RevisionNumber()).Append(" | jeannot ").Append(Program.Version).Append('\n');
+            var active = app.ActiveDoc as ModelDoc2;
+            var docs = (object[])app.GetDocuments() ?? new object[0];
+            foreach (ModelDoc2 d in docs)
+            {
+                if (!d.Visible) continue;
+                sb.Append(active != null && d.GetTitle() == active.GetTitle() ? "* " : "  ").Append(d.GetTitle())
+                  .Append(" [").Append(((swDocumentTypes_e)d.GetType()).ToString().Replace("swDoc", "").ToLowerInvariant()).Append("]")
+                  .Append(d.GetSaveFlag() ? " modified" : "").Append(d.IsOpenedReadOnly() ? " read-only" : "")
+                  .Append(string.IsNullOrEmpty(d.GetPathName()) ? "" : "  " + d.GetPathName()).Append('\n');
+            }
+            if (docs.Length == 0) sb.Append("(no documents open)\n");
+            if (active != null) { double m; sb.Append("units: ").Append(Sw.DocUnit(active, out m)).Append('\n'); }
+            sb.Append("workspace: ").Append(Config.Workspace).Append(Config.ReadOnly.Length > 0 ? " | read-only: " + string.Join("; ", Config.ReadOnly) : "").Append('\n');
+            sb.Append("docs index: ").Append(Docs.Ready ? "ready" : Docs.BuildStatus ?? "missing (run jeannot.exe --index)");
+            if (Sw.State.Count > 0) sb.Append("\nsaved objects: ").Append(string.Join(", ", Sw.State.Keys.Select(k => "$" + k)));
+            return Result.Text(sb.ToString());
+        }
+
+        // ------------------------------------------------------------------ sw_addin
+        public static Result AddIn(string load, string unload)
+        {
+            var app = Conn.App;
+            string key = load ?? unload;
+            if (key == null)
+            {
+                var sb = new StringBuilder();
+                foreach (var x in Sw.AddIns(app))
+                    sb.Append(Sw.AddInLoaded(app, x) ? "[on]  " : "[off] ").Append(x.Title ?? "?").Append(x.ProgId != null ? "  progid " + x.ProgId : "")
+                      .Append("  {").Append(x.Guid).Append("}\n");
+                sb.Append("Load with sw_addin {load:'<title>'}; in scripts Sw.AddIn(swApp, \"<title>\") returns its API object (GetAddInObject).");
+                return Result.Text(sb.ToString());
+            }
+            var a = Sw.FindAddIn(app, key);
+            if (a == null) return Result.Fail("No add-in matches '" + key + "'. Call sw_addin without arguments to list them.");
+            if (unload != null) return Result.Text("UnloadAddIn " + a.Title + ": " + app.UnloadAddIn(a.Path));
+            if (Sw.AddInLoaded(app, a)) return Result.Text(a.Title + " already loaded");
+            var st = (swLoadAddinError_e)app.LoadAddIn(a.Path);
+            return Result.Text("LoadAddIn " + a.Title + " (" + a.Path + "): " + st + (Sw.AddInLoaded(app, a) ? " | API object available" : ""), st != swLoadAddinError_e.swSuccess);
+        }
+
+        // ------------------------------------------------------------------ sw_run
+        const string Prefix =
+            "using System; using System.Collections.Generic; using System.Linq; using System.IO; using System.Text;\n" +
+            "using System.Runtime.InteropServices; using SolidWorks.Interop.sldworks; using SolidWorks.Interop.swconst; using Jeannot;\n" +
+            "public static class Script {\n" +
+            "  public static void Run(SldWorks swApp, ModelDoc2 doc, TextWriter output) {\n" +
+            "    Action<object> P = x => output.WriteLine(x is string ? (string)x : Jeannot.Reflect.Format(x, 50));\n";
+        static readonly Dictionary<string, MethodInfo> Cache = new Dictionary<string, MethodInfo>();
+
+        public static Result Run(string code, string file, int max)
+        {
+            if (!string.IsNullOrEmpty(file))
+            {
+                file = Config.Resolve(file);
+                if (!File.Exists(file)) return Result.Fail("No such script: " + file);
+                code = File.ReadAllText(file, Encoding.UTF8);
+            }
+            if (string.IsNullOrWhiteSpace(code)) return Result.Fail("Give code or file.");
+            bool full = code.Contains("static void Run(");
+            string src = full ? code : Prefix + code + "\n  }\n}\n";
+            int offset = full ? 0 : Prefix.Split('\n').Length - 1;
+            string hash;
+            using (var sha = SHA1.Create()) hash = Convert.ToBase64String(sha.ComputeHash(Encoding.UTF8.GetBytes(src)));
+            MethodInfo run;
+            if (!Cache.TryGetValue(hash, out run))
+            {
+                var prov = new CSharpCodeProvider(new Dictionary<string, string> { { "CompilerVersion", "v4.0" } });
+                var par = new CompilerParameters { GenerateInMemory = true, GenerateExecutable = false, IncludeDebugInformation = true };
+                par.ReferencedAssemblies.AddRange(new[] { "System.dll", "System.Core.dll", "System.Drawing.dll", "System.Xml.dll", "System.Xml.Linq.dll",
+                    "System.Windows.Forms.dll", "Microsoft.CSharp.dll", "Microsoft.VisualBasic.dll", Assembly.GetExecutingAssembly().Location });
+                par.ReferencedAssemblies.AddRange(Interop.Assemblies().ToArray());
+                var res = prov.CompileAssemblyFromSource(par, src);
+                if (res.Errors.HasErrors)
+                {
+                    var errs = res.Errors.Cast<CompilerError>().Where(e => !e.IsWarning).ToList();
+                    return Result.Fail("Compile errors (C# 5: no $\"\", ?., nameof, =>members):\n" + string.Join("\n",
+                        errs.Take(6).Select(e => "  line " + (e.Line - offset) + ": " + e.ErrorNumber + " " + e.ErrorText)) +
+                        (errs.Count > 6 ? "\n  … " + (errs.Count - 6) + " more" : ""));
+                }
+                run = res.CompiledAssembly.GetTypes().Select(t => t.GetMethod("Run", BindingFlags.Public | BindingFlags.Static))
+                    .FirstOrDefault(m => m != null && m.GetParameters().Length == 3);
+                if (run == null) return Result.Fail("A full file needs: public static class X { public static void Run(SldWorks swApp, ModelDoc2 doc, TextWriter output) {…} }");
+                Cache[hash] = run;
+            }
+            var app = Conn.App;
+            var output = new StringWriter();
+            var clock = Stopwatch.StartNew();
+            try { run.Invoke(null, new object[] { app, app.ActiveDoc as ModelDoc2, output }); }
+            catch (TargetInvocationException e)
+            {
+                var ie = e.InnerException ?? e;
+                var at = (ie.StackTrace ?? "").Split('\n').FirstOrDefault(l => l.Contains(".Run(")) ?? "";
+                var ln = System.Text.RegularExpressions.Regex.Match(at, @":\D*(\d+)\s*$");
+                if (ln.Success) at = "at script line " + (int.Parse(ln.Groups[1].Value) - Offset(code));
+                return Result.Fail(Cap(output.ToString(), max) + "\nException: " + ie.GetType().Name + ": " + ie.Message + (at.Length > 0 ? "\n" + at.Trim() : ""));
+            }
+            var text = output.ToString();
+            return Result.Text((text.Length > 0 ? Cap(text, max) : "(no output)") + string.Format(CultureInfo.InvariantCulture, " [{0:0.0}s]", clock.Elapsed.TotalSeconds));
+        }
+
+        static int Offset(string code) { return code.Contains("static void Run(") ? 0 : Prefix.Split('\n').Length - 1; }
+
+        static string Cap(string s, int max)
+        {
+            max = max <= 0 ? 6000 : max;
+            return s.Length <= max ? s.TrimEnd() : s.Substring(0, max) + "\n… [" + (s.Length - max) + " more chars; raise max]";
+        }
+
+        // ------------------------------------------------------------------ sw_command
+        public static Result Command(string command, string macro, string module, string procedure)
+        {
+            var app = Conn.App;
+            if (!string.IsNullOrEmpty(macro))
+            {
+                macro = Config.Resolve(macro);
+                int err;
+                bool ok = app.RunMacro2(macro, module ?? "", procedure ?? "main", (int)swRunMacroOption_e.swRunMacroUnloadAfterRun, out err);
+                return Result.Text((ok ? "macro ran: " : "macro failed (" + (swRunMacroError_e)err + "): ") + macro, !ok);
+            }
+            if (string.IsNullOrEmpty(command)) return Result.Fail("Give command (swCommands_e name or number) or macro.");
+            int id;
+            if (!int.TryParse(command, out id))
+            {
+                var t = Reflect.FindType("swCommands_e");
+                if (t == null) return Result.Fail("swCommands_e not found (SolidWorks.Interop.swcommands.dll).");
+                var name = command.StartsWith("swCommands_") ? command : "swCommands_" + command;
+                var match = Enum.GetNames(t).FirstOrDefault(n => n.Equals(name, StringComparison.OrdinalIgnoreCase));
+                if (match == null) return Result.Fail("Unknown command. Search: sw_api_reflect name=swCommands_e filter=<word>");
+                id = Convert.ToInt32(Enum.Parse(t, match));
+            }
+            bool r = app.RunCommand(id, "");
+            return Result.Text(r ? "command " + command + " started (a PropertyManager may now be waiting for the user)" : "RunCommand returned false (command not available in this context)", !r);
+        }
+
+        // ------------------------------------------------------------------ sw_sketch
+        class Ent { public object Seg; public object[] Parts; public double[] C; public Sketch Sk; public SketchPoint Center; public object[] Diagonals; }
+
+        public static Result Sketch(Dictionary<string, object> a)
+        {
+            var app = Conn.App;
+            var doc = Conn.Doc;
+            var sm = doc.SketchManager;
+            object o;
+            double unitM;
+            string unit = a.TryGetValue("units", out o) ? (string)o : Sw.DocUnit(doc, out unitM);
+            Sw.DocUnit(doc, out unitM);
+            if (unit == "mm") unitM = 0.001; else if (unit == "in") unitM = 0.0254; else if (unit == "m") unitM = 1;
+            Func<object, double> L = v => v is string ? Sw.U((string)v) : Convert.ToDouble(v, CultureInfo.InvariantCulture) * unitM;
+            var sb = new StringBuilder();
+            using (new Sw.Quiet(app))
+            {
+                bool created = false;
+                // Open the sketch
+                if (sm.ActiveSketch == null)
+                {
+                    doc.ClearSelection2(true);
+                    if (a.TryGetValue("edit", out o))
+                    {
+                        var f = Sw.Feature(doc, (string)o);
+                        if (f == null || !f.Select2(false, 0)) return Result.Fail("No sketch named " + o);
+                        doc.EditSketch();
+                    }
+                    else
+                    {
+                        Func<bool> select = () =>
+                        {
+                            object fo, po;
+                            if (a.TryGetValue("face", out fo))
+                            {
+                                var p = ((System.Collections.IEnumerable)fo).Cast<object>().Select(x => L(x)).ToArray();
+                                var face = Sw.PickAt(doc, "FACE", p[0], p[1], p[2]);
+                                return face != null ? Sw.Select(doc, face) : Sw.SelAt(doc, "FACE", p[0], p[1], p[2]);
+                            }
+                            var pl = Sw.Plane(doc, a.TryGetValue("plane", out po) ? (string)po : "front");
+                            return pl != null && pl.Select2(false, 0);
+                        };
+                        if (!select()) return Result.Fail("Could not select the sketch plane/face.");
+                        sm.InsertSketch(true);
+                        // After a sketch was closed, SOLIDWORKS sometimes swallows the first InsertSketch: retry once.
+                        if (sm.ActiveSketch == null && select()) sm.InsertSketch(true);
+                        created = sm.ActiveSketch != null;
+                    }
+                }
+                var sketchFeat = Sw.ActiveSketch(doc);
+                if (sketchFeat == null) return Result.Fail("No active sketch.");
+                var sketch = (Sketch)sketchFeat.GetSpecificFeature2();
+                bool addToDb = sm.AddToDB;
+                sm.AddToDB = true;
+                var ents = new Dictionary<string, Ent>(StringComparer.OrdinalIgnoreCase);
+                try
+                {
+                    // Entities (sketch coordinates)
+                    if (a.TryGetValue("entities", out o))
+                        foreach (Dictionary<string, object> e in (object[])o)
+                        {
+                            string id = e.ContainsKey("id") ? (string)e["id"] : "e" + ents.Count;
+                            string kind = e.Keys.First(k => k != "id" && k != "construction");
+                            int pointsBefore = ((object[])sketch.GetSketchPoints2() ?? new object[0]).Length;
+                            var v = ((object[])e[kind]).Select(x => L(x)).ToArray();
+                            object seg = null; object[] parts = null;
+                            switch (kind)
+                            {
+                                case "line": seg = sm.CreateLine(v[0], v[1], 0, v[2], v[3], 0); break;
+                                case "cline": seg = sm.CreateCenterLine(v[0], v[1], 0, v[2], v[3], 0); break;
+                                case "circle": seg = sm.CreateCircleByRadius(v[0], v[1], 0, v[2]); break;
+                                case "arc": seg = sm.CreateArc(v[0], v[1], 0, v[2], v[3], 0, v[4], v[5], 0, (short)(((object[])e[kind]).Length > 6 && Convert.ToInt32(((object[])e[kind])[6]) < 0 ? -1 : 1)); break;
+                                case "arc3": seg = sm.Create3PointArc(v[0], v[1], 0, v[2], v[3], 0, v[4], v[5], 0); break;
+                                case "point": seg = sm.CreatePoint(v[0], v[1], 0); break;
+                                case "rect": parts = (object[])sm.CreateCornerRectangle(v[0], v[1], 0, v[2], v[3], 0); break;
+                                case "crect": parts = (object[])sm.CreateCenterRectangle(v[0], v[1], 0, v[2], v[3], 0); break;
+                                case "polygon": parts = (object[])sm.CreatePolygon(v[0], v[1], 0, v[2], v[3], 0, (int)Convert.ToDouble(((object[])e[kind])[4]), true); break;
+                                case "spline":
+                                    var pts = new List<double>();
+                                    for (int i = 0; i + 1 < v.Length; i += 2) { pts.Add(v[i]); pts.Add(v[i + 1]); pts.Add(0); }
+                                    seg = sm.CreateSpline2(pts.ToArray(), true); break;
+                                default: return Abort(doc, sketchFeat, created, "Unknown entity '" + kind + "'. Use line, cline, circle, arc [cx,cy,x1,y1,x2,y2,dir], arc3, point, rect, crect, polygon [cx,cy,vx,vy,n], spline. Others: sw_call on doc/SketchManager.");
+                            }
+                            if (seg == null && parts == null) return Abort(doc, sketchFeat, created, "Could not create " + id + " (" + kind + ").");
+                            object[] diagonals = null;
+                            SketchPoint center = null;
+                            if (parts != null)
+                            {
+                                diagonals = parts.Where(x => x is SketchSegment && ((SketchSegment)x).ConstructionGeometry).ToArray();
+                                parts = parts.Where(x => x is SketchSegment && !((SketchSegment)x).ConstructionGeometry).ToArray();
+                                // The center point created with a center rectangle / polygon (new points only: other entities may share the spot)
+                                center = ((object[])sketch.GetSketchPoints2() ?? new object[0]).Skip(pointsBefore).Cast<SketchPoint>()
+                                    .OrderBy(q => Math.Abs(q.X - v[0]) + Math.Abs(q.Y - v[1])).FirstOrDefault(q => Math.Abs(q.X - v[0]) + Math.Abs(q.Y - v[1]) < 1e-7);
+                                // With AddToDB on, SOLIDWORKS may skip the diagonals and the center point: build them.
+                                if (kind == "crect" && diagonals.Length < 2)
+                                {
+                                    var corners = parts.Cast<SketchLine>().Select(l => (SketchPoint)l.GetStartPoint2()).ToArray();
+                                    var made = new List<object>();
+                                    foreach (var c0 in corners.Take(2))
+                                    {
+                                        var c1 = corners.OrderByDescending(q => Math.Abs(q.X - c0.X) + Math.Abs(q.Y - c0.Y)).First();
+                                        var dg = (SketchSegment)sm.CreateLine(c0.X, c0.Y, 0, c1.X, c1.Y, 0);
+                                        dg.ConstructionGeometry = true;
+                                        Merge(doc, (SketchPoint)((SketchLine)dg).GetStartPoint2(), c0);
+                                        Merge(doc, (SketchPoint)((SketchLine)dg).GetEndPoint2(), c1);
+                                        made.Add(dg);
+                                    }
+                                    diagonals = made.ToArray();
+                                }
+                                if (kind == "crect" && center == null) center = (SketchPoint)sm.CreatePoint(v[0], v[1], 0);
+                            }
+                            if (e.ContainsKey("construction") && seg is SketchSegment) ((SketchSegment)seg).ConstructionGeometry = true;
+                            ents[id] = new Ent { Seg = seg, Parts = parts, Sk = sketch, Center = center, Diagonals = kind == "crect" ? diagonals : null, C = (kind == "crect" || kind == "polygon" || kind == "circle") ? new[] { v[0], v[1] } : null };
+                        }
+                    sm.AddToDB = addToDb;
+                    // Rectangles and polygons come with no relations when AddToDB is on: rectangles get H/V back.
+                    foreach (var kv in ents.Where(x => x.Value.Parts != null && x.Value.Parts.Length == 4))
+                        for (int i = 0; i < 4; i++)
+                        {
+                            var line = kv.Value.Parts[i] as SketchLine;
+                            if (line == null) continue;
+                            var s = (SketchPoint)line.GetStartPoint2(); var en = (SketchPoint)line.GetEndPoint2();
+                            doc.ClearSelection2(true);
+                            ((SketchSegment)line).Select4(false, null);
+                            doc.SketchAddConstraints(Math.Abs(s.Y - en.Y) < Math.Abs(s.X - en.X) ? "sgHORIZONTAL2D" : "sgVERTICAL2D");
+                        }
+                    // Center rectangles: tie the center point to the middle of both construction diagonals.
+                    foreach (var kv in ents.Where(x => x.Value.Center != null && x.Value.Diagonals != null))
+                        foreach (SketchSegment dg in kv.Value.Diagonals)
+                        {
+                            doc.ClearSelection2(true);
+                            kv.Value.Center.Select4(false, null);
+                            dg.Select4(true, null);
+                            doc.SketchAddConstraints("sgATMIDDLE");
+                        }
+                    // Relations: ["horizontal","l1"], ["coincident","l1.end","origin"], ["sgTANGENT","l1","a1"]
+                    if (a.TryGetValue("relations", out o))
+                        foreach (object[] r in (object[])o)
+                        {
+                            doc.ClearSelection2(true);
+                            for (int i = 1; i < r.Length; i++)
+                                if (!SelectRef(doc, ents, (string)r[i])) return Abort(doc, sketchFeat, created, Fmt(sb, "Cannot select '" + r[i] + "' for " + r[0]));
+                            doc.SketchAddConstraints(Rel((string)r[0]));
+                        }
+                    // Dimensions: {"of":["l1"],"value":50,"name":"W","at":[x,y],"dir":"h|v"}
+                    if (a.TryGetValue("dims", out o))
+                    {
+                        var inv = (MathTransform)((MathTransform)sketch.ModelToSketchTransform).Inverse();
+                        var mu = (MathUtility)app.GetMathUtility();
+                        foreach (Dictionary<string, object> d in (object[])o)
+                        {
+                            doc.ClearSelection2(true);
+                            var refs = ((object[])d["of"]).Cast<string>().ToArray();
+                            foreach (var r in refs) if (!SelectRef(doc, ents, r)) return Abort(doc, sketchFeat, created, Fmt(sb, "Cannot select '" + r + "' for a dimension"));
+                            double[] at = d.ContainsKey("at") ? ((object[])d["at"]).Select(x => L(x)).ToArray() : Near(ents, refs[0]);
+                            var pm = (double[])((MathPoint)((MathPoint)mu.CreatePoint(new[] { at[0], at[1], 0.0 })).MultiplyTransform(inv)).ArrayData;
+                            string dir = d.ContainsKey("dir") ? (string)d["dir"] : "";
+                            var dd = (dir == "h" ? doc.AddHorizontalDimension2(pm[0], pm[1], pm[2]) : dir == "v" ? doc.AddVerticalDimension2(pm[0], pm[1], pm[2])
+                                     : doc.AddDimension2(pm[0], pm[1], pm[2])) as DisplayDimension;
+                            if (dd == null) return Abort(doc, sketchFeat, created, Fmt(sb, "Dimension on " + string.Join(",", refs) + " failed (wrong pair? already defined?)."));
+                            var dim = dd.GetDimension2(0);
+                            if (d.ContainsKey("value"))
+                            {
+                                double val = d["value"] is string ? Sw.U((string)d["value"]) : Convert.ToDouble(d["value"], CultureInfo.InvariantCulture) * (dim.GetType() == (int)swDimensionParamType_e.swDimensionParamTypeDoubleAngular ? Math.PI / 180 : unitM);
+                                dim.SetSystemValue3(val, (int)swSetValueInConfiguration_e.swSetValue_InThisConfiguration, null);
+                            }
+                            if (d.ContainsKey("name")) dim.Name = (string)d["name"];
+                            sb.Append("dim ").Append(dim.FullName).Append(" = ").Append(N(dim.SystemValue / (dim.GetType() == (int)swDimensionParamType_e.swDimensionParamTypeDoubleAngular ? Math.PI / 180 : unitM))).Append('\n');
+                        }
+                    }
+                }
+                finally { sm.AddToDB = addToDb; doc.ClearSelection2(true); }
+                doc.EditRebuild3();
+                var status = (swConstrainedStatus_e)sketch.GetConstrainedStatus();
+                if (a.TryGetValue("name", out o)) sketchFeat.Name = (string)o;
+                sb.Insert(0, sketchFeat.Name + ": " + status.ToString().Replace("sw", "") + ", " + ents.Count + " entities | " + Axes(app, sketch) + "\n");
+                if (status == swConstrainedStatus_e.swOverConstrained || status == swConstrainedStatus_e.swNoSolution)
+                {
+                    var rels = (object[])sketch.RelationManager.GetRelations((int)swSketchRelationFilterType_e.swOverDefining);
+                    if (rels != null) sb.Append("over-defining: ").Append(string.Join(", ", rels.Cast<SketchRelation>().Select(r => ((swConstraintType_e)r.GetRelationType()).ToString()))).Append('\n');
+                }
+                bool close = !a.TryGetValue("close", out o) || (o is bool && (bool)o);
+                if (close) { sm.InsertSketch(true); sb.Append("closed: ").Append(sketchFeat.Name); }
+                else sb.Append("still editing ").Append(sketchFeat.Name);
+                foreach (var kv in ents) Sw.State["sk." + kv.Key] = kv.Value.Seg ?? kv.Value.Parts;
+                return Result.Text(sb.ToString(), status == swConstrainedStatus_e.swOverConstrained || status == swConstrainedStatus_e.swNoSolution);
+            }
+        }
+
+        static string Fmt(StringBuilder sb, string s) { return sb + s; }
+
+        /// Where the sketch axes point in the model, e.g. "sketch X = model +Y, sketch Y = model +Z".
+        static string Axes(SldWorks app, Sketch sketch)
+        {
+            var inv = (MathTransform)((MathTransform)sketch.ModelToSketchTransform).Inverse();
+            var mu = (MathUtility)app.GetMathUtility();
+            Func<double[], string> dir = v =>
+            {
+                var w = (double[])((MathVector)((MathVector)mu.CreateVector(v)).MultiplyTransform(inv)).ArrayData;
+                int k = 0; for (int i = 1; i < 3; i++) if (Math.Abs(w[i]) > Math.Abs(w[k])) k = i;
+                return Math.Abs(Math.Abs(w[k]) - 1) < 1e-6 ? "model " + (w[k] > 0 ? "+" : "-") + "XYZ"[k]
+                     : string.Format(CultureInfo.InvariantCulture, "model ({0:0.###},{1:0.###},{2:0.###})", w[0], w[1], w[2]);
+            };
+            return "sketch X = " + dir(new[] { 1.0, 0, 0 }) + ", sketch Y = " + dir(new[] { 0, 1.0, 0 });
+        }
+
+        /// A failed sw_sketch must not leave a half-made sketch behind: exit and delete the sketch it created.
+        static Result Abort(ModelDoc2 doc, Feature sketchFeat, bool created, string msg)
+        {
+            if (!created) return Result.Fail(msg + " (sketch left open for editing)");
+            string name = sketchFeat.Name;
+            doc.SketchManager.InsertSketch(true);
+            doc.ClearSelection2(true);
+            bool deleted = sketchFeat.Select2(false, 0) && doc.Extension.DeleteSelection2((int)swDeleteSelectionOptions_e.swDelete_Absorbed);
+            return Result.Fail(msg + (deleted ? " | the new sketch " + name + " was deleted: fix and retry" : " | could not delete the partial sketch " + name));
+        }
+
+        static void Merge(ModelDoc2 doc, SketchPoint a, SketchPoint b)
+        {
+            doc.ClearSelection2(true);
+            a.Select4(false, null);
+            b.Select4(true, null);
+            doc.SketchAddConstraints("sgMERGEPOINTS");
+        }
+
+        static string Rel(string r)
+        {
+            if (r.StartsWith("sg")) return r;
+            switch (r.ToLowerInvariant())
+            {
+                case "horizontal": return "sgHORIZONTAL2D";
+                case "vertical": return "sgVERTICAL2D";
+                case "horizontalpoints": return "sgHORIZONTALPOINTS2D";
+                case "verticalpoints": return "sgVERTICALPOINTS2D";
+                case "coincident": return "sgCOINCIDENT";
+                case "merge": return "sgMERGEPOINTS";
+                case "tangent": return "sgTANGENT";
+                case "equal": return "sgSAMELENGTH";
+                case "concentric": return "sgCONCENTRIC";
+                case "coradial": return "sgCORADIAL";
+                case "parallel": return "sgPARALLEL";
+                case "perpendicular": return "sgPERPENDICULAR";
+                case "midpoint": return "sgATMIDDLE";
+                case "collinear": return "sgCOLINEAR";
+                case "symmetric": return "sgSYMMETRIC";
+                case "fix": return "sgFIXED";
+                case "pierce": return "sgATPIERCE";
+            }
+            return r;
+        }
+
+        /// id | id.start | id.end | id.center | id.N (side of a rect/polygon) | origin | $saved
+        static bool SelectRef(ModelDoc2 doc, Dictionary<string, Ent> ents, string r)
+        {
+            if (r == "origin") return Sw.SelectOrigin(doc, true, 0);
+            if (r.StartsWith("$")) return Sw.Select(doc, Reflect.Resolve(r), true, 0);
+            var o = RefObj(ents, r);
+            if (o == null) return Sw.Sel(doc, r, "", true) || Sw.Sel(doc, r, "EXTSKETCHSEGMENT", true) || Sw.Sel(doc, r, "EDGE", true);
+            return Sw.Select(doc, o, true, 0);
+        }
+
+        static object RefObj(Dictionary<string, Ent> ents, string r)
+        {
+            var parts = r.Split('.');
+            Ent e;
+            if (!ents.TryGetValue(parts[0], out e)) return null;
+            object seg = e.Seg;
+            if (parts.Length == 1) return seg ?? (e.Parts != null && e.Parts.Length > 0 ? e.Parts[0] : null);
+            int n;
+            if (int.TryParse(parts[1], out n)) return e.Parts != null && n < e.Parts.Length ? e.Parts[n] : null;
+            var line = seg as SketchLine; var arc = seg as SketchArc;
+            switch (parts[1])
+            {
+                case "start": return line != null ? line.GetStartPoint2() : arc != null ? arc.GetStartPoint2() : null;
+                case "end": return line != null ? line.GetEndPoint2() : arc != null ? arc.GetEndPoint2() : null;
+                case "center":
+                    if (arc != null) return arc.GetCenterPoint2();
+                    if (e.Center != null) return e.Center;
+                    if (e.C != null && e.Sk != null)
+                        return ((object[])e.Sk.GetSketchPoints2() ?? new object[0]).Cast<SketchPoint>()
+                            .OrderBy(q => Math.Abs(q.X - e.C[0]) + Math.Abs(q.Y - e.C[1])).FirstOrDefault(q => Math.Abs(q.X - e.C[0]) + Math.Abs(q.Y - e.C[1]) < 1e-7);
+                    return null;
+            }
+            return null;
+        }
+
+        static double[] Near(Dictionary<string, Ent> ents, string r)
+        {
+            var o = RefObj(ents, r);
+            var p = o as SketchPoint;
+            if (p != null) return new[] { p.X + 0.005, p.Y + 0.005 };
+            var line = o as SketchLine;
+            if (line != null)
+            {
+                var s = (SketchPoint)line.GetStartPoint2(); var e = (SketchPoint)line.GetEndPoint2();
+                return new[] { (s.X + e.X) / 2 + 0.006, (s.Y + e.Y) / 2 + 0.006 };
+            }
+            var arc = o as SketchArc;
+            if (arc != null) { var c = (SketchPoint)arc.GetCenterPoint2(); var rr = arc.GetRadius(); return new[] { c.X + rr * 1.2, c.Y + rr * 1.2 }; }
+            return new[] { 0.01, 0.01 };
+        }
+
+        // ------------------------------------------------------------------ sw_tree
+        public static Result Tree(bool sub, string filter, int limit)
+        {
+            var doc = Conn.Doc;
+            limit = limit <= 0 ? 200 : limit;
+            var sb = new StringBuilder(doc.GetTitle() + " | config " + ((Configuration)doc.GetActiveConfiguration()).Name + "\n");
+            int n = 0, errs = 0;
+            var f = (Feature)doc.FirstFeature();
+            while (f != null)
+            {
+                Line(sb, f, 0, filter, ref n, ref errs, limit);
+                if (sub)
+                {
+                    var s = (Feature)f.GetFirstSubFeature();
+                    while (s != null) { Line(sb, s, 1, filter, ref n, ref errs, limit); s = (Feature)s.GetNextSubFeature(); }
+                }
+                f = (Feature)f.GetNextFeature();
+            }
+            if (n > limit) sb.Append("… ").Append(n - limit).Append(" more\n");
+            sb.Append(n).Append(" features, ").Append(errs).Append(" with errors/warnings");
+            return Result.Text(sb.ToString());
+        }
+
+        static readonly HashSet<string> Folders = new HashSet<string> { "HistoryFolder", "SensorFolder", "DetailCabinet", "SelectionSetFolder", "DocsFolder",
+            "EqnFolder", "MaterialFolder", "CommentsFolder", "FavoriteFolder", "MateReferenceGroupFolder", "SurfaceBodyFolder", "SolidBodyFolder",
+            "BlockFolder", "AnnotationViewFolder", "LiveSectionFolder", "MarkupFolder", "EnvFolder", "InkMarkupFolder", "DisplayStateFolder" };
+
+        static void Line(StringBuilder sb, Feature f, int level, string filter, ref int n, ref int errs, int limit)
+        {
+            var t = f.GetTypeName2();
+            if (level == 0 && Folders.Contains(t)) return;
+            if (filter != null && t.IndexOf(filter, StringComparison.OrdinalIgnoreCase) < 0 && f.Name.IndexOf(filter, StringComparison.OrdinalIgnoreCase) < 0) return;
+            bool warn; int code = f.GetErrorCode2(out warn);
+            if (code != 0) errs++;
+            if (++n > limit) return;
+            bool supp = false; try { supp = f.IsSuppressed(); } catch { }
+            sb.Append(level > 0 ? "  · " : "").Append(f.Name).Append(" [").Append(t).Append(']').Append(supp ? " suppressed" : "")
+              .Append(code != 0 ? (warn ? " WARNING " : " ERROR ") + (swFeatureError_e)code : "").Append('\n');
+        }
+
+        // ------------------------------------------------------------------ sw_check
+        public static Result Check(bool unfold, bool interference)
+        {
+            var doc = Conn.Doc;
+            var sb = new StringBuilder();
+            int type = doc.GetType();
+            // Sketches that SOLIDWORKS generates inside flat patterns (bend lines, bounding box) are never fully defined: skip them.
+            var generated = new HashSet<string>();
+            foreach (var top in Sw.Features(doc, false).Where(x => x.GetTypeName2() == "FlatPattern"))
+            {
+                var s = (Feature)top.GetFirstSubFeature();
+                while (s != null) { generated.Add(s.Name); s = (Feature)s.GetNextSubFeature(); }
+            }
+            foreach (var f in Sw.Features(doc).Where(x => !generated.Contains(x.Name)))
+            {
+                bool warn; int code = f.GetErrorCode2(out warn);
+                if (code != 0) sb.Append(warn ? "warning: " : "ERROR: ").Append(f.Name).Append(" [").Append(f.GetTypeName2()).Append("] ").Append((swFeatureError_e)code).Append('\n');
+                var t = f.GetTypeName2();
+                if ((t == "ProfileFeature" || t == "3DProfileFeature") && type != (int)swDocumentTypes_e.swDocDRAWING)
+                {
+                    var sk = f.GetSpecificFeature2() as Sketch;
+                    if (sk == null) continue;
+                    var st = (swConstrainedStatus_e)sk.GetConstrainedStatus();
+                    if (st == swConstrainedStatus_e.swFullyConstrained) continue;
+                    sb.Append(st == swConstrainedStatus_e.swUnderConstrained ? "under-defined sketch: " : "SKETCH " + st.ToString().Replace("sw", "") + ": ").Append(f.Name);
+                    if (st == swConstrainedStatus_e.swOverConstrained)
+                    {
+                        var rels = (object[])sk.RelationManager.GetRelations((int)swSketchRelationFilterType_e.swOverDefining);
+                        if (rels != null) sb.Append(" (").Append(string.Join(", ", rels.Cast<SketchRelation>().Select(r => ((swConstraintType_e)r.GetRelationType()).ToString().Replace("swConstraintType_", "")))).Append(")");
+                    }
+                    sb.Append('\n');
+                }
+            }
+            if (unfold && type == (int)swDocumentTypes_e.swDocPART)
+                foreach (var fp in Sw.Features(doc, false).Where(x => x.GetTypeName2() == "FlatPattern").ToList())
+                {
+                    bool was = fp.IsSuppressed();
+                    fp.SetSuppression2((int)swFeatureSuppressionAction_e.swUnSuppressFeature, (int)swInConfigurationOpts_e.swThisConfiguration, null);
+                    doc.ForceRebuild3(false);
+                    bool w; int err = fp.GetErrorCode2(out w);
+                    sb.Append(err == 0 ? "unfolds: " : "DOES NOT UNFOLD: ").Append(fp.Name).Append(err == 0 ? "" : " " + (swFeatureError_e)err).Append('\n');
+                    if (was) fp.SetSuppression2((int)swFeatureSuppressionAction_e.swSuppressFeature, (int)swInConfigurationOpts_e.swThisConfiguration, null);
+                    doc.ForceRebuild3(false);
+                }
+            if (type == (int)swDocumentTypes_e.swDocASSEMBLY)
+            {
+                var asm = (AssemblyDoc)doc;
+                var comps = (object[])asm.GetComponents(true) ?? new object[0];
+                int under = 0, fixedN = 0;
+                foreach (Component2 c in comps)
+                {
+                    if (c.IsSuppressed()) continue;
+                    if (c.IsFixed()) { fixedN++; continue; }
+                    if (c.GetConstrainedStatus() == (int)swConstrainedStatus_e.swUnderConstrained) under++;
+                }
+                sb.Append("components: ").Append(comps.Length).Append(", fixed ").Append(fixedN).Append(", under-defined ").Append(under).Append('\n');
+                if (fixedN == 0 && comps.Length > 0) sb.Append("no fixed component: fix the base part\n");
+                if (interference)
+                {
+                    var idm = asm.InterferenceDetectionManager;
+                    idm.TreatCoincidenceAsInterference = false;
+                    int k = idm.GetInterferenceCount();
+                    sb.Append(k == 0 ? "no interferences\n" : k + " INTERFERENCE(S)\n");
+                    if (k > 0)
+                        foreach (IInterference i in ((object[])idm.GetInterferences()).Take(10))
+                            sb.Append("  ").Append(string.Join(" × ", ((object[])i.Components).Cast<Component2>().Select(c => c.Name2))).Append(" vol ").Append(N(i.Volume * 1e9)).Append(" mm³\n");
+                    idm.Done();
+                }
+            }
+            if (type == (int)swDocumentTypes_e.swDocDRAWING)
+            {
+                var v = (View)((DrawingDoc)doc).GetFirstView();
+                int dangling = 0, views = 0;
+                while (v != null)
+                {
+                    views++;
+                    var anns = (object[])v.GetAnnotations();
+                    if (anns != null) dangling += anns.Cast<Annotation>().Count(x => x.IsDangling());
+                    v = (View)v.GetNextView();
+                }
+                sb.Append(views - 1 > 0 ? "" : "drawing has no model views\n");
+                if (dangling > 0) sb.Append(dangling).Append(" DANGLING annotation(s)\n");
+            }
+            int ww = doc.Extension.GetWhatsWrongCount();
+            if (ww > 0 && sb.Length == 0) sb.Append("What's Wrong lists ").Append(ww).Append(" item(s)\n");
+            return Result.Text(sb.Length == 0 ? "OK: no problems found" : sb.ToString().TrimEnd());
+        }
+
+        // ------------------------------------------------------------------ sw_measure
+        public static Result Measure(bool bodies)
+        {
+            var doc = Conn.Doc;
+            var sb = new StringBuilder();
+            int type = doc.GetType();
+            double um; string u = Sw.DocUnit(doc, out um);
+            var cfgs = (string[])doc.GetConfigurationNames() ?? new string[0];
+            sb.Append(doc.GetTitle()).Append(" | config ").Append(((Configuration)doc.GetActiveConfiguration()).Name)
+              .Append(cfgs.Length > 1 ? " (of " + string.Join(", ", cfgs) + ")" : "").Append('\n');
+            if (type != (int)swDocumentTypes_e.swDocDRAWING)
+            {
+                var mp = (MassProperty)doc.Extension.CreateMassProperty();
+                if (mp != null) sb.Append("mass ").Append(N(mp.Mass)).Append(" kg | volume ").Append(N(mp.Volume * 1e9)).Append(" mm³ | area ").Append(N(mp.SurfaceArea * 1e6)).Append(" mm²\n");
+                var b = Sw.BoxMm(doc);
+                sb.Append("box ").Append(N(b[0])).Append(" × ").Append(N(b[1])).Append(" × ").Append(N(b[2])).Append(" mm");
+                if (u != "mm") sb.Append(" = ").Append(N(b[0] / 1000 / um)).Append(" × ").Append(N(b[1] / 1000 / um)).Append(" × ").Append(N(b[2] / 1000 / um)).Append(' ').Append(u);
+                sb.Append("  (X ").Append(N(b[3])).Append("..").Append(N(b[6])).Append(" Y ").Append(N(b[4])).Append("..").Append(N(b[7])).Append(" Z ").Append(N(b[5])).Append("..").Append(N(b[8])).Append(")\n");
+            }
+            if (type == (int)swDocumentTypes_e.swDocPART)
+            {
+                string db; string mat = ((PartDoc)doc).GetMaterialPropertyName2("", out db);
+                var bs = Sw.Bodies(doc);
+                sb.Append("material ").Append(string.IsNullOrEmpty(mat) ? "(none)" : mat).Append(" | solid bodies ").Append(bs.Length).Append('\n');
+                if (bodies)
+                    foreach (var b in bs)
+                    {
+                        var c = (double[])b.GetBodyBox();
+                        sb.Append("  ").Append(b.Name).Append(": ").Append(N((c[3] - c[0]) * 1000)).Append(" × ").Append(N((c[4] - c[1]) * 1000)).Append(" × ").Append(N((c[5] - c[2]) * 1000)).Append(" mm\n");
+                    }
+            }
+            foreach (var cfg in new[] { "", ((Configuration)doc.GetActiveConfiguration()).Name })
+            {
+                var cpm = doc.Extension.get_CustomPropertyManager(cfg);
+                var names = (string[])cpm.GetNames();
+                if (names == null || names.Length == 0) continue;
+                sb.Append(cfg == "" ? "properties: " : "config properties: ");
+                sb.Append(string.Join(" | ", names.Select(n => { string v, r; bool res, link; cpm.Get6(n, false, out v, out r, out res, out link); return n + "=" + (r != v && !string.IsNullOrEmpty(r) ? r : v); }))).Append('\n');
+            }
+            return Result.Text(sb.ToString().TrimEnd());
+        }
+
+        // ------------------------------------------------------------------ sw_view
+        static readonly Dictionary<string, int> ViewIds = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase) {
+            { "front", 1 }, { "back", 2 }, { "left", 3 }, { "right", 4 }, { "top", 5 }, { "bottom", 6 }, { "iso", 7 }, { "isometric", 7 },
+            { "trimetric", 8 }, { "dimetric", 9 }, { "normal", 10 } };
+
+        public static Result View(string view, int width, string path, bool clean, double[] region = null)
+        {
+            var doc = Conn.Doc;
+            width = width <= 0 ? 800 : Math.Min(width, 1600);
+            view = string.IsNullOrEmpty(view) ? "iso" : view;
+            bool drawing = doc.GetType() == (int)swDocumentTypes_e.swDocDRAWING;
+            var ext = doc.Extension;
+            int none = (int)swUserPreferenceOption_e.swDetailingNoOptionSpecified;
+            int[] toggles = { (int)swUserPreferenceToggle_e.swDisplaySketches, (int)swUserPreferenceToggle_e.swDisplayPlanes,
+                              (int)swUserPreferenceToggle_e.swDisplayOrigins, (int)swUserPreferenceToggle_e.swDisplayAxes };
+            var before = toggles.Select(t => ext.GetUserPreferenceToggle(t, none)).ToArray();
+            Bitmap final;
+            try
+            {
+                if (clean && !drawing) foreach (var t in toggles) ext.SetUserPreferenceToggle(t, none, false);
+                doc.ClearSelection2(true);
+                if (view == "grid" && !drawing)
+                {
+                    // Fixed 2x2 cells, each view scaled to fit its cell (views have very different aspect ratios)
+                    var names = new[] { "iso", "front", "top", "right" };
+                    var shots = names.Select(v => Shot(doc, v, 1600)).ToArray();
+                    if (shots.Any(x => x == null)) final = null;
+                    else
+                    {
+                        int cw = width / 2, ch = width * 3 / 8;
+                        final = new Bitmap(cw * 2, ch * 2);
+                        using (var g = Graphics.FromImage(final))
+                        {
+                            g.Clear(Color.White);
+                            g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+                            for (int i = 0; i < 4; i++)
+                            {
+                                double k = Math.Min((double)(cw - 8) / shots[i].Width, (double)(ch - 18) / shots[i].Height);
+                                int sw = (int)(shots[i].Width * k), sh = (int)(shots[i].Height * k);
+                                g.DrawImage(shots[i], (i % 2) * cw + (cw - sw) / 2, (i / 2) * ch + 14 + (ch - 14 - sh) / 2, sw, sh);
+                                g.DrawString(names[i], SystemFonts.DefaultFont, Brushes.DimGray, (i % 2) * cw + 3, (i / 2) * ch + 1);
+                                g.DrawRectangle(Pens.Gainsboro, (i % 2) * cw, (i / 2) * ch, cw - 1, ch - 1);
+                            }
+                        }
+                    }
+                    foreach (var x in shots) if (x != null) x.Dispose();
+                }
+                else final = Shot(doc, drawing ? "current" : view, width, drawing ? region : null);
+            }
+            finally
+            {
+                if (clean && !drawing) for (int i = 0; i < toggles.Length; i++) ext.SetUserPreferenceToggle(toggles[i], none, before[i]);
+                doc.GraphicsRedraw2();
+            }
+            if (final == null) return Result.Fail("SaveBMP failed (is the SOLIDWORKS window minimized?).");
+            string target;
+            if (!string.IsNullOrEmpty(path))
+            {
+                target = Config.Resolve(path);
+                var err = Config.CheckWritable(target);
+                if (err != null) return Result.Fail(err);
+                Directory.CreateDirectory(Path.GetDirectoryName(target));
+            }
+            else target = Path.Combine(Config.TempDir, "view_" + DateTime.Now.ToString("HHmmss_fff") + ".png");
+            final.Save(target, ImageFormat.Png);
+            final.Dispose();
+            var r = Result.Text(doc.GetTitle() + " — " + (drawing ? (region != null ? "sheet region" : "sheet") : view) + (string.IsNullOrEmpty(path) ? "" : " → " + target));
+            r.Images.Add(target);
+            return r;
+        }
+
+        static Bitmap Shot(ModelDoc2 doc, string view, int width, double[] region = null)
+        {
+            int id;
+            if (view != "current")
+            {
+                if (ViewIds.TryGetValue(view, out id)) doc.ShowNamedView2("", id); else doc.ShowNamedView2(view, -1);
+            }
+            // Drawings: zoom to a sheet region (mm) to read details; otherwise fit everything.
+            if (region != null && region.Length == 4) doc.ViewZoomTo2(region[0] / 1000, region[1] / 1000, 0, region[2] / 1000, region[3] / 1000, 0);
+            else doc.ViewZoomtofit2();
+            doc.GraphicsRedraw2();
+            var bmp = Path.Combine(Config.TempDir, "shot_" + Guid.NewGuid().ToString("N") + ".bmp");
+            if (!doc.SaveBMP(bmp, 0, 0)) return null;
+            Bitmap result;
+            using (var img = new Bitmap(bmp))
+            {
+                var crop = Crop(img);
+                double k = Math.Min(1.0, (double)width / crop.Width);
+                result = new Bitmap(Math.Max(1, (int)(crop.Width * k)), Math.Max(1, (int)(crop.Height * k)));
+                using (var g = Graphics.FromImage(result))
+                {
+                    g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+                    g.DrawImage(img, new Rectangle(0, 0, result.Width, result.Height), crop, GraphicsUnit.Pixel);
+                }
+            }
+            try { File.Delete(bmp); } catch { }
+            return result;
+        }
+
+        /// Trims the uniform background around the model (sampled at the corners), keeping a small margin.
+        static Rectangle Crop(Bitmap img)
+        {
+            int w = img.Width, h = img.Height;
+            var data = img.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+            var px = new int[w * h];
+            System.Runtime.InteropServices.Marshal.Copy(data.Scan0, px, 0, px.Length);
+            img.UnlockBits(data);
+            // SOLIDWORKS backgrounds are gradients/images, so detect the model instead: dark edge lines or saturated colors.
+            Func<int, bool> model = c =>
+            {
+                int r = (c >> 16) & 255, g = (c >> 8) & 255, bl = c & 255;
+                int mx = Math.Max(r, Math.Max(g, bl)), mn = Math.Min(r, Math.Min(g, bl));
+                return (r * 299 + g * 587 + bl * 114) / 1000 < 110 || mx - mn > 60;
+            };
+            int x0 = w, y0 = h, x1 = -1, y1 = -1;
+            for (int y = 0; y < h; y += 2)
+                for (int x = 0; x < w; x += 2)
+                    if (model(px[y * w + x])) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+            if (x1 < 0) return new Rectangle(0, 0, w, h);
+            int m = 12;
+            x0 = Math.Max(0, x0 - m); y0 = Math.Max(0, y0 - m); x1 = Math.Min(w - 1, x1 + m); y1 = Math.Min(h - 1, y1 + m);
+            return new Rectangle(x0, y0, x1 - x0 + 1, y1 - y0 + 1);
+        }
+
+        // ------------------------------------------------------------------ sw_selection
+        public static Result Selection()
+        {
+            var doc = Conn.Doc;
+            var sm = (SelectionMgr)doc.SelectionManager;
+            int n = sm.GetSelectedObjectCount2(-1);
+            if (n == 0) return Result.Text("Nothing selected. Ask the user to select in SOLIDWORKS, then call again.");
+            var sb = new StringBuilder(n + " selected\n");
+            for (int i = 1; i <= n; i++)
+            {
+                var o = sm.GetSelectedObject6(i, -1);
+                var type = (swSelectType_e)sm.GetSelectedObjectType3(i, -1);
+                int mark = sm.GetSelectedObjectMark(i);
+                string name, objType; int t;
+                bool hasId = sm.GetSelectByIdSpecification(o, out name, out objType, out t);
+                var pt = sm.GetSelectionPoint2(i, -1) as double[];
+                Sw.State["sel" + i] = o;
+                sb.Append('$').Append("sel").Append(i).Append(' ').Append(type.ToString().Replace("swSel", "")).Append(mark != 0 ? " mark " + mark : "");
+                if (hasId && !string.IsNullOrEmpty(name)) sb.Append(" | SelectByID2(\"").Append(name).Append("\", \"").Append(objType).Append("\")");
+                if (pt != null && (pt[0] != 0 || pt[1] != 0 || pt[2] != 0)) sb.Append(" | at ").Append(N(pt[0] * 1000)).Append(", ").Append(N(pt[1] * 1000)).Append(", ").Append(N(pt[2] * 1000)).Append(" mm");
+                try
+                {
+                    var face = o as Face2;
+                    if (face != null)
+                    {
+                        sb.Append(" | area ").Append(N(face.GetArea() * 1e6)).Append(" mm²");
+                        var surf = (Surface)face.GetSurface();
+                        sb.Append(surf.IsPlane() ? " plane" : surf.IsCylinder() ? " cylinder r=" + N(((double[])surf.CylinderParams)[6] * 1000) : surf.IsCone() ? " cone" : surf.IsSphere() ? " sphere" : " surface");
+                        if (surf.IsPlane()) { var nn = (double[])face.Normal; sb.Append(" normal (").Append(N(nn[0])).Append(", ").Append(N(nn[1])).Append(", ").Append(N(nn[2])).Append(")"); }
+                    }
+                    var edge = o as Edge;
+                    if (edge != null)
+                    {
+                        var c = (Curve)edge.GetCurve();
+                        var p = (CurveParamData)edge.GetCurveParams3();
+                        sb.Append(c.IsLine() ? " line" : c.IsCircle() ? " circle r=" + N(((double[])c.CircleParams)[6] * 1000) : " curve")
+                          .Append(" length ").Append(N(c.GetLength3(p.UMinValue, p.UMaxValue) * 1000)).Append(" mm");
+                    }
+                    var comp = o as Component2;
+                    if (comp != null) sb.Append(" | component ").Append(comp.Name2).Append(" ").Append(comp.GetPathName());
+                    var f = o as Feature;
+                    if (f != null) sb.Append(" | feature ").Append(f.Name).Append(" [").Append(f.GetTypeName2()).Append("]");
+                }
+                catch { }
+                sb.Append('\n');
+            }
+            sb.Append("(use $selN in sw_call / sw_inspect / selections)");
+            return Result.Text(sb.ToString());
+        }
+
+        // ------------------------------------------------------------------ sw_journal
+        static long journalMark = -1;
+        static readonly string[] JournalNoise = { "RotateAboutCenter", "myModelView", "ActiveView", "RollBy", "TranslateBy", "ZoomByFactor", "ViewZoom", "GraphicsRedraw", "Set swModelView", "Dim swModelView", "' Roll View", "' Zoom", "' Rotate", "' Pan" };
+
+        static string MarkFile { get { return Path.Combine(Config.DataDir, "journal.mark"); } }
+
+        /// file: read a recorded macro instead (.swb text VBA, or VSTA .vb/.cs) — Tools > Macro > Record, then save as .swb.
+        public static Result Journal(int lines, bool mark, bool sinceMark, bool raw, string macro)
+        {
+            string file;
+            if (!string.IsNullOrEmpty(macro))
+            {
+                file = Config.Resolve(macro);
+                if (!File.Exists(file)) return Result.Fail("No such macro file: " + file);
+                if (file.EndsWith(".swp", StringComparison.OrdinalIgnoreCase)) return Result.Fail(".swp is binary VBA: re-save the recording as .swb (text) in the macro dialog.");
+            }
+            else
+            {
+                var root = Path.Combine(System.Environment.GetFolderPath(System.Environment.SpecialFolder.ApplicationData), "SOLIDWORKS");
+                file = Directory.Exists(root) ? Directory.GetFiles(root, "swxJRNL.swj", SearchOption.AllDirectories).OrderByDescending(File.GetLastWriteTime).FirstOrDefault() : null;
+                if (file == null) return Result.Fail("Journal (swxJRNL.swj) not found under " + root);
+            }
+            if (journalMark < 0 && File.Exists(MarkFile)) long.TryParse(File.ReadAllText(MarkFile), out journalMark);
+            string text;
+            long len;
+            using (var fs = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            {
+                len = fs.Length;
+                long from = string.IsNullOrEmpty(macro) && sinceMark && journalMark >= 0 && journalMark <= len ? journalMark : 0;
+                fs.Seek(from, SeekOrigin.Begin);
+                using (var r = new StreamReader(fs, Encoding.Default)) text = r.ReadToEnd();
+            }
+            if (mark)
+            {
+                journalMark = len;
+                File.WriteAllText(MarkFile, len.ToString(CultureInfo.InvariantCulture));
+                return Result.Text("Journal marked at " + len + " bytes. Ask the user to do the action, then call sw_journal since_mark=true.");
+            }
+            var all = text.Replace("\r", "").Split('\n').Where(l => raw || (l.Trim().Length > 0 && !JournalNoise.Any(x => l.Contains(x)))).ToList();
+            lines = lines <= 0 ? 60 : lines;
+            var tail = all.Skip(Math.Max(0, all.Count - lines)).ToList();
+            return Result.Text(Path.GetFileName(file) + " (" + File.GetLastWriteTime(file).ToString("yyyy-MM-dd HH:mm") + "; VBA API calls; view noise removed)\n" +
+                (tail.Count == 0 ? "(nothing new. SOLIDWORKS writes the journal in blocks; if it stays empty, ask the user to record a macro " +
+                 "(Tools > Macro > Record), save it as .swb and pass it as macro=)" : string.Join("\n", tail)));
+        }
+
+        // ------------------------------------------------------------------ sw_learn
+        public static Result Learn(string name, string title, string body, string tags)
+        {
+            if (string.IsNullOrEmpty(name) || string.IsNullOrEmpty(body)) return Result.Fail("Give name (kebab-case) and body (markdown: purpose, tested code, traps, source).");
+            name = new string(name.ToLowerInvariant().Select(c => char.IsLetterOrDigit(c) ? c : '-').ToArray()).Trim('-');
+            string rev = "?";
+            try { rev = Conn.App.RevisionNumber(); } catch { }
+            var file = Path.Combine(Config.UserRecipesDir, name + ".md");
+            var md = "# " + (string.IsNullOrEmpty(title) ? name : title) + "\n" +
+                     "Status: verified on SOLIDWORKS " + rev + " (" + DateTime.Now.ToString("yyyy-MM-dd") + ")" + (string.IsNullOrEmpty(tags) ? "" : " | tags: " + tags) + "\n\n" + body.Trim() + "\n";
+            bool existed = File.Exists(file);
+            File.WriteAllText(file, md, new UTF8Encoding(false));
+            return Result.Text((existed ? "Updated" : "Saved") + " recipe/" + name + " → " + file + " (found by sw_docs_search scope=recipe)");
+        }
+
+        // ------------------------------------------------------------------ sw_file
+        public static Result File_(string action, string path, bool readOnly, bool copy, bool all, string kind, string units)
+        {
+            var app = Conn.App;
+            switch ((action ?? "").ToLowerInvariant())
+            {
+                case "new":
+                    var d = Sw.New(app, kind ?? "part", units);
+                    return d == null ? Result.Fail("NewDocument failed (check the default template in Tools > Options > Default Templates).")
+                                     : Result.Text("new " + (kind ?? "part") + ": " + d.GetTitle() + (units != null ? " (" + units + ")" : ""));
+                case "open": return Open(app, Config.Resolve(path), readOnly);
+                case "save": return Save(path, copy);
+                case "close":
+                    if (all) { app.CloseAllDocuments(true); return Result.Text("closed all documents (unsaved changes discarded)"); }
+                    var doc = Conn.Doc; var t = doc.GetTitle(); app.CloseDoc(t);
+                    return Result.Text("closed without saving: " + t);
+                case "activate":
+                    int e = 0;
+                    var a = app.ActivateDoc3(path, false, (int)swRebuildOnActivation_e.swUserDecision, ref e);
+                    return a == null ? Result.Fail("No open document titled " + path) : Result.Text("active: " + path);
+            }
+            return Result.Fail("action must be new, open, save, close or activate");
+        }
+
+        static Result Open(SldWorks app, string path, bool readOnly)
+        {
+            if (string.IsNullOrEmpty(path) || !File.Exists(path)) return Result.Fail("No such file: " + path);
+            string ext = Path.GetExtension(path).ToLowerInvariant();
+            int err = 0, warn = 0;
+            ModelDoc2 doc;
+            bool native = ext == ".sldprt" || ext == ".sldasm" || ext == ".slddrw";
+            if (!native)
+            {
+                var imp = app.GetImportFileData(path);
+                doc = (ModelDoc2)app.LoadFile4(path, "r", imp, ref err);
+            }
+            else
+            {
+                int type = ext == ".sldasm" ? (int)swDocumentTypes_e.swDocASSEMBLY : ext == ".slddrw" ? (int)swDocumentTypes_e.swDocDRAWING : (int)swDocumentTypes_e.swDocPART;
+                int op = (int)swOpenDocOptions_e.swOpenDocOptions_Silent;
+                bool ro = readOnly || Config.IsReadOnly(path);
+                if (ro) op |= (int)swOpenDocOptions_e.swOpenDocOptions_ReadOnly;
+                doc = app.OpenDoc6(path, type, op, "", ref err, ref warn);
+            }
+            if (doc == null) return Result.Fail("Could not open (error " + (swFileLoadError_e)err + "): " + path);
+            app.ActivateDoc3(doc.GetTitle(), false, (int)swRebuildOnActivation_e.swDontRebuildActiveDoc, ref err);
+            return Result.Text("opened " + doc.GetTitle() + (doc.IsOpenedReadOnly() ? " [read-only]" : "") + (warn != 0 ? " (warnings " + warn + ")" : ""));
+        }
+
+        /// Native extensions save the document; anything else (.step .pdf .dxf .stl .igs .x_t .3mf .jpg…) exports a copy.
+        static Result Save(string path, bool copy)
+        {
+            var doc = Conn.Doc;
+            if (string.IsNullOrEmpty(path))
+            {
+                var cur = doc.GetPathName();
+                if (string.IsNullOrEmpty(cur)) return Result.Fail("Document was never saved: give path.");
+                path = cur;
+            }
+            path = Config.Resolve(path);
+            var err0 = Config.CheckWritable(path);
+            if (err0 != null) return Result.Fail(err0);
+            Directory.CreateDirectory(Path.GetDirectoryName(path));
+            string ext = Path.GetExtension(path).ToLowerInvariant();
+            bool native = ext == ".sldprt" || ext == ".sldasm" || ext == ".slddrw" || ext == ".sldlfp" || ext == ".sldftp" || ext == ".prtdot" || ext == ".asmdot" || ext == ".drwdot";
+            int op = (int)swSaveAsOptions_e.swSaveAsOptions_Silent;
+            if (copy || !native) op |= (int)swSaveAsOptions_e.swSaveAsOptions_Copy;
+            int e = 0, w = 0;
+            bool ok = doc.Extension.SaveAs(path, (int)swSaveAsVersion_e.swSaveAsCurrentVersion, op, null, ref e, ref w);
+            return Result.Text((ok ? (native && !copy ? "saved " : "exported ") : "save failed (" + (swFileSaveError_e)e + "): ") + path + (w != 0 ? " (warnings " + (swFileSaveWarning_e)w + ")" : ""), !ok);
+        }
+    }
+}
