@@ -13,7 +13,16 @@ New-Item -ItemType Directory -Force $stage | Out-Null
 foreach ($item in "knowledge", "docs", "README.md", "LICENSE", "CHANGELOG.md", "jeannot.config.example.json") {
     Copy-Item (Join-Path $root $item) $stage -Recurse
 }
+# Files at the zip root ("Extract All" to C:\Tools\jeannot-mcp gives C:\Tools\jeannot-mcp\bin\jeannot.exe),
+# with "/" separators (Compress-Archive in PowerShell 5.1 writes "\", which some unzip tools reject).
 $zip = Join-Path $root "$Out\$name.zip"
 if (Test-Path $zip) { Remove-Item $zip }
-Compress-Archive -Path $stage -DestinationPath $zip
+Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+$archive = [IO.Compression.ZipFile]::Open($zip, [IO.Compression.ZipArchiveMode]::Create)
+try {
+    foreach ($f in Get-ChildItem $stage -Recurse -File) {
+        $entry = $f.FullName.Substring($stage.Length + 1).Replace('\', '/')
+        [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, $f.FullName, $entry, [IO.Compression.CompressionLevel]::Optimal)
+    }
+} finally { $archive.Dispose() }
 "Release: $zip"

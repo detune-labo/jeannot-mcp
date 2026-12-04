@@ -4,6 +4,8 @@
 or any MCP client) operate **SOLIDWORKS** on Windows: model parts, sheet metal, weldments and assemblies, make drawings, run studies,
 export files — and **learn what it does not know yet** from the documentation installed with SOLIDWORKS and from what you do by hand.
 
+**🇦🇷 Instalación paso a paso en español: [docs/instalacion.md](docs/instalacion.md)**
+
 > *Jeannot* is the French diminutive of *Jean*: the apprentice who grows by learning, and your right hand at the CAD station.
 
 ## Why it is different
@@ -28,9 +30,10 @@ is redistributed: the help files are indexed on your machine and the interop ass
 
 ## Install
 ### Option A — download (no build tools needed)
-1. Download `jeannot-mcp-<version>.zip` from [Releases](https://github.com/detune-labo/jeannot-mcp/releases) and unzip it anywhere,
-   e.g. `C:\Tools\jeannot-mcp\`. Keep the folder structure: `bin\jeannot.exe` reads `knowledge\` from the folder above it.
-2. Windows may block files downloaded from the internet: right-click the zip → Properties → **Unblock** before unzipping.
+1. Download `jeannot-mcp-<version>.zip` from [Releases](https://github.com/detune-labo/jeannot-mcp/releases).
+2. Windows may block files downloaded from the internet: right-click the zip → Properties → **Unblock** → OK.
+3. Right-click → **Extract All…** → destination `C:\Tools\jeannot-mcp`. You get `C:\Tools\jeannot-mcp\bin\jeannot.exe`.
+   Any folder works, but keep `bin\` and `knowledge\` together: the exe reads `knowledge\` from the folder above it.
 
 ### Option B — build from source
 ```powershell
