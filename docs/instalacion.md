@@ -62,6 +62,7 @@ Guardá y reiniciá Claude Desktop. En el JSON las barras van dobles (`\\`).
 | Síntoma | Solución |
 |---|---|
 | Claude no muestra las herramientas `sw_*` | Revisá la ruta del exe en el comando o en el JSON, y recargá o reiniciá el cliente. En Claude Code, `/mcp` muestra el estado. |
+| Lo registraste en el `.mcp.json` de un proyecto y no aparece en `/mcp` | Claude Code pide aprobar los servidores de proyecto y la extensión de VS Code a veces no muestra el aviso. Agregá `"enabledMcpjsonServers": ["jeannot"]` en `.claude\settings.local.json` del proyecto y recargá la ventana, o registralo con `claude mcp add --scope user` (paso 3). |
 | "SOLIDWORKS not found" | Agregá `"solidworks": "C:\\Program Files\\SOLIDWORKS Corp\\SOLIDWORKS"` (tu carpeta de instalación) en `jeannot.config.json`. |
 | Windows bloquea el programa | Te faltó desbloquear el zip (paso 1): borrá la carpeta, desbloquealo y extraé de nuevo. |
 | Simulation, Flow u otro módulo "no responde" | Seguramente el complemento está apagado. Pedile a Claude que use `sw_addin` para encenderlo. |
