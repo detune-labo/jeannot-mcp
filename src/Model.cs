@@ -152,7 +152,7 @@ namespace Jeannot
             return Result.Text((text.Length > 0 ? Cap(text, max) : "(no output)") + string.Format(CultureInfo.InvariantCulture, " [{0:0.0}s | {1}]", clock.Elapsed.TotalSeconds, docTag));
         }
 
-                const string FullPrefix = "using System; using System.IO; using System.Linq; using SolidWorks.Interop.sldworks; using SolidWorks.Interop.swconst; using Jeannot;\n";
+        const string FullPrefix = "using System; using System.IO; using System.Linq; using SolidWorks.Interop.sldworks; using SolidWorks.Interop.swconst; using Jeannot;\n";
         static int Offset(string code) { return code.Contains("static void Run(") ? 1 : Prefix.Split('\n').Length - 1; }
 
         static string Cap(string s, int max)
@@ -297,6 +297,8 @@ namespace Jeannot
                                     diagonals = made.ToArray();
                                 }
                                 if (kind == "crect" && center == null) center = (SketchPoint)sm.CreatePoint(v[0], v[1], 0);
+                                // Rectangle sides in a fixed order whatever corner SOLIDWORKS starts from: bottom, right, top, left.
+                                if ((kind == "rect" || kind == "crect") && parts.Length == 4) parts = SidesInOrder(parts);
                             }
                             if (e.ContainsKey("construction") && seg is SketchSegment) ((SketchSegment)seg).ConstructionGeometry = true;
                             ents[id] = new Ent { Seg = seg, Parts = parts, Sk = sketch, Center = center, Diagonals = kind == "crect" ? diagonals : null, C = (kind == "crect" || kind == "polygon" || kind == "circle") ? new[] { v[0], v[1] } : null };
@@ -329,7 +331,16 @@ namespace Jeannot
                             doc.ClearSelection2(true);
                             for (int i = 1; i < r.Length; i++)
                                 if (!SelectRef(doc, ents, (string)r[i])) return Abort(doc, sketchFeat, created, Fmt(sb, "Cannot select '" + r[i] + "' for " + r[0]));
-                            doc.SketchAddConstraints(Rel((string)r[0]));
+                            string rel = Rel((string)r[0]);
+                            // Horizontal / vertical between points (center to origin...) is the POINTS form of the relation.
+                            bool allPoints = r.Length > 2;
+                            for (int i = 1; i < r.Length; i++) allPoints &= (string)r[i] == "origin" || RefObj(ents, (string)r[i]) is SketchPoint;
+                            if (allPoints && (rel == "sgHORIZONTAL2D" || rel == "sgVERTICAL2D")) rel = rel.Replace("2D", "POINTS2D");
+                            int relsBefore = RelCount(sketch);
+                            doc.SketchAddConstraints(rel);
+                            // SketchAddConstraints says nothing when it refuses (wrong entities, already implied): tell the caller.
+                            if (rel != "sgMERGEPOINTS" && RelCount(sketch) <= relsBefore)
+                                sb.Append("warning: relation ").Append(rel).Append(" on ").Append(string.Join(",", r.Skip(1).Cast<string>())).Append(" was not added (wrong entities, or already implied)\n");
                         }
                     // Dimensions: {"of":["l1"],"value":50,"name":"W","at":[x,y],"dir":"h|v"}
                     if (a.TryGetValue("dims", out o))
@@ -341,9 +352,9 @@ namespace Jeannot
                             doc.ClearSelection2(true);
                             var refs = ((object[])d["of"]).Cast<string>().ToArray();
                             foreach (var r in refs) if (!SelectRef(doc, ents, r)) return Abort(doc, sketchFeat, created, Fmt(sb, "Cannot select '" + r + "' for a dimension"));
-                            double[] at = d.ContainsKey("at") ? ((object[])d["at"]).Select(x => L(x)).ToArray() : Near(ents, refs[0]);
-                            var pm = (double[])((MathPoint)((MathPoint)mu.CreatePoint(new[] { at[0], at[1], 0.0 })).MultiplyTransform(inv)).ArrayData;
                             string dir = d.ContainsKey("dir") ? (string)d["dir"] : "";
+                            double[] at = d.ContainsKey("at") ? ((object[])d["at"]).Select(x => L(x)).ToArray() : refs.Length == 2 ? Between(ents, refs, dir) : Near(ents, refs[0]);
+                            var pm = (double[])((MathPoint)((MathPoint)mu.CreatePoint(new[] { at[0], at[1], 0.0 })).MultiplyTransform(inv)).ArrayData;
                             var dd = (dir == "h" ? doc.AddHorizontalDimension2(pm[0], pm[1], pm[2]) : dir == "v" ? doc.AddVerticalDimension2(pm[0], pm[1], pm[2])
                                      : doc.AddDimension2(pm[0], pm[1], pm[2])) as DisplayDimension;
                             if (dd == null) return Abort(doc, sketchFeat, created, Fmt(sb, "Dimension on " + string.Join(",", refs) + " failed (wrong pair? already defined?)."));
@@ -359,7 +370,9 @@ namespace Jeannot
                     }
                 }
                 finally { sm.AddToDB = addToDb; doc.ClearSelection2(true); }
-                doc.EditRebuild3();
+                bool close = !a.TryGetValue("close", out o) || (o is bool && (bool)o);
+                // EditRebuild3 exits the sketch: rebuild only when it is closed anyway (the solver keeps the status live).
+                if (close) doc.EditRebuild3();
                 var status = (swConstrainedStatus_e)sketch.GetConstrainedStatus();
                 if (a.TryGetValue("name", out o)) sketchFeat.Name = (string)o;
                 sb.Insert(0, sketchFeat.Name + ": " + status.ToString().Replace("sw", "") + ", " + ents.Count + " entities | " + Axes(app, sketch) + "\n");
@@ -368,7 +381,6 @@ namespace Jeannot
                     var rels = (object[])sketch.RelationManager.GetRelations((int)swSketchRelationFilterType_e.swOverDefining);
                     if (rels != null) sb.Append("over-defining: ").Append(string.Join(", ", rels.Cast<SketchRelation>().Select(r => ((swConstraintType_e)r.GetRelationType()).ToString()))).Append('\n');
                 }
-                bool close = !a.TryGetValue("close", out o) || (o is bool && (bool)o);
                 if (close) { sm.InsertSketch(true); sb.Append("closed: ").Append(sketchFeat.Name); }
                 else sb.Append("still editing ").Append(sketchFeat.Name);
                 foreach (var kv in ents) Sw.State["sk." + kv.Key] = kv.Value.Seg ?? kv.Value.Parts;
@@ -402,6 +414,36 @@ namespace Jeannot
             doc.ClearSelection2(true);
             bool deleted = sketchFeat.Select2(false, 0) && doc.Extension.DeleteSelection2((int)swDeleteSelectionOptions_e.swDelete_Absorbed);
             return Result.Fail(msg + (deleted ? " | the new sketch " + name + " was deleted: fix and retry" : " | could not delete the partial sketch " + name));
+        }
+
+        static int RelCount(Sketch sk)
+        {
+            var rels = (object[])sk.RelationManager.GetRelations((int)swSketchRelationFilterType_e.swAll);
+            return rels == null ? 0 : rels.Length;
+        }
+
+        static double[] Mid(SketchLine l)
+        {
+            var s = (SketchPoint)l.GetStartPoint2(); var e = (SketchPoint)l.GetEndPoint2();
+            return new[] { (s.X + e.X) / 2, (s.Y + e.Y) / 2 };
+        }
+
+        /// The four sides of a rectangle as bottom, right, top, left (by the middle of each side, in sketch coordinates).
+        static object[] SidesInOrder(object[] sides)
+        {
+            var ls = sides.Cast<SketchLine>().ToList();
+            var r = new object[4];
+            Func<Func<SketchLine, double>, bool, SketchLine> pick = (key, max) =>
+            {
+                var hit = max ? ls.OrderByDescending(key).First() : ls.OrderBy(key).First();
+                ls.Remove(hit);
+                return hit;
+            };
+            r[0] = pick(l => Mid(l)[1], false);   // bottom: lowest middle
+            r[2] = pick(l => Mid(l)[1], true);    // top
+            r[1] = pick(l => Mid(l)[0], true);    // right
+            r[3] = ls[0];                         // left
+            return r;
         }
 
         static void Merge(ModelDoc2 doc, SketchPoint a, SketchPoint b)
@@ -438,7 +480,7 @@ namespace Jeannot
             return r;
         }
 
-        /// id | id.start | id.end | id.center | id.N (side of a rect/polygon) | origin | $saved
+        /// id | id.start | id.end | id.center | id.N (side of a rect/polygon; rect: 0 bottom, 1 right, 2 top, 3 left) | id.bottom|right|top|left | origin | $saved
         static bool SelectRef(ModelDoc2 doc, Dictionary<string, Ent> ents, string r)
         {
             if (r == "origin") return Sw.SelectOrigin(doc, true, 0);
@@ -455,8 +497,8 @@ namespace Jeannot
             if (!ents.TryGetValue(parts[0], out e)) return null;
             object seg = e.Seg;
             if (parts.Length == 1) return seg ?? (e.Parts != null && e.Parts.Length > 0 ? e.Parts[0] : null);
-            int n;
-            if (int.TryParse(parts[1], out n)) return e.Parts != null && n < e.Parts.Length ? e.Parts[n] : null;
+            int n = Array.IndexOf(new[] { "bottom", "right", "top", "left" }, parts[1].ToLowerInvariant());
+            if (n >= 0 || int.TryParse(parts[1], out n)) return e.Parts != null && n < e.Parts.Length ? e.Parts[n] : null;
             var line = seg as SketchLine; var arc = seg as SketchArc;
             switch (parts[1])
             {
@@ -473,6 +515,30 @@ namespace Jeannot
             return null;
         }
 
+        /// Default spot for a dimension between two references: the middle of their anchors, moved off the measured line
+        /// (h: 6 mm up, v: 6 mm right) so that several such dimensions do not land on top of each other.
+        static double[] Between(Dictionary<string, Ent> ents, string[] refs, string dir)
+        {
+            var p = refs.Select(r => Anchor(ents, r)).ToArray();
+            if (p[0] == null || p[1] == null) return Near(ents, refs[0]);
+            double mx = (p[0][0] + p[1][0]) / 2, my = (p[0][1] + p[1][1]) / 2;
+            if (dir == "h") return new[] { mx, Math.Max(p[0][1], p[1][1]) + 0.006 };
+            if (dir == "v") return new[] { Math.Max(p[0][0], p[1][0]) + 0.006, my };
+            return new[] { mx + 0.004, my + 0.004 };
+        }
+
+        static double[] Anchor(Dictionary<string, Ent> ents, string r)
+        {
+            if (r == "origin") return new[] { 0.0, 0.0 };
+            var o = RefObj(ents, r);
+            var p = o as SketchPoint;
+            if (p != null) return new[] { p.X, p.Y };
+            if (o is SketchLine) return Mid((SketchLine)o);
+            var arc = o as SketchArc;
+            if (arc != null) { var c = (SketchPoint)arc.GetCenterPoint2(); return new[] { c.X, c.Y }; }
+            return null;
+        }
+
         static double[] Near(Dictionary<string, Ent> ents, string r)
         {
             var o = RefObj(ents, r);
@@ -481,8 +547,17 @@ namespace Jeannot
             var line = o as SketchLine;
             if (line != null)
             {
-                var s = (SketchPoint)line.GetStartPoint2(); var e = (SketchPoint)line.GetEndPoint2();
-                return new[] { (s.X + e.X) / 2 + 0.006, (s.Y + e.Y) / 2 + 0.006 };
+                var m = Mid(line);
+                // A side of a rectangle / polygon: put the dimension outside the shape, 8 mm away from the side.
+                Ent owner;
+                if (ents.TryGetValue(r.Split('.')[0], out owner) && owner.Parts != null && owner.Parts.Length > 2)
+                {
+                    var mids = owner.Parts.OfType<SketchLine>().Select(Mid).ToArray();
+                    double cx = mids.Average(q => q[0]), cy = mids.Average(q => q[1]);
+                    double dx = m[0] - cx, dy = m[1] - cy, len = Math.Sqrt(dx * dx + dy * dy);
+                    if (len > 1e-9) return new[] { m[0] + dx / len * 0.008, m[1] + dy / len * 0.008 };
+                }
+                return new[] { m[0] + 0.006, m[1] + 0.006 };
             }
             var arc = o as SketchArc;
             if (arc != null) { var c = (SketchPoint)arc.GetCenterPoint2(); var rr = arc.GetRadius(); return new[] { c.X + rr * 1.2, c.Y + rr * 1.2 }; }
