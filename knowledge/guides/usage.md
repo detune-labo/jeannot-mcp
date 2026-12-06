@@ -45,7 +45,7 @@ the work outside SOLIDWORKS included (code, tests, reports) as steps. Several ta
 user has to find; work after `done` is in none.
 Between those calls the window also shows the tool that is running and any dialog the guard answered.
 The window has a taskbar button (with the progress in it) and never takes the focus. It is a normal window (it comes to the
-front when a task starts, then other windows may cover it; "Always on top" in its right-click menu keeps it above). The user
+front when a task starts, then other windows may cover it; "Always on top" in its menu (the ⋯ button in its title bar, or a right click anywhere on it) keeps it above). The user
 can minimize and restore it, resize it from any edge (a line cut with "…" shows whole on mouse over), and make it taller (or use its
 right-click menu) to see the **history**: every step, tool call, notice and error, newest first. `sw_view` captures never
 hide it. At the end it waits for the user's **OK** (it never closes by itself: they may be away) and links to the

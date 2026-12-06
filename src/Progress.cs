@@ -389,8 +389,8 @@ namespace Jeannot
             double pFrac; bool pMarquee, pTeach, pFinished; Color pDot, pBar;
             float marquee;
             // window state
-            Rectangle rMin, rClose, rLink;
-            int hover;                                      // 1 minimize, 2 close, 3 feedback link
+            Rectangle rMenu, rMin, rClose, rLink;
+            int hover;                                      // 1 minimize, 2 close, 3 feedback link, 4 menu
             bool selfMin, autoMinimized, everShown, teachSeen;
             DateTime autoMinKey = DateTime.MinValue;
             ITaskbarList3 taskbar;
@@ -438,6 +438,7 @@ namespace Jeannot
                 menu.Items.Add(L("Minimizar", "Minimize"), null, (o, e) => MinimizeByUser());
                 menu.Items.Add(L("Ocultar hasta la próxima tarea", "Hide until the next task"), null, (o, e) => CloseByUser());
                 ContextMenuStrip = menu;
+                bStop.ContextMenuStrip = menu; bTeach.ContextMenuStrip = menu; bOk.ContextMenuStrip = menu;   // right click works on the whole window
 
                 bStop.Click += (o, e) => { stopRequested = true; Refresh_(); };
                 bTeach.Click += (o, e) => StartUserTeach();
@@ -525,7 +526,7 @@ namespace Jeannot
                 bStop.SetBounds(S(12), by, S(86), S(26)); bTeach.SetBounds(S(104), by, S(86), S(26));
                 bDone.SetBounds(S(12), by, S(86), S(26)); bCancel.SetBounds(S(104), by, S(110), S(26)); bOk.SetBounds(S(12), by, S(86), S(26));
                 tNote.SetBounds(S(12), S(114), S(lw - 24), S(24));
-                rMin = new Rectangle(S(lw - 64), 0, S(32), S(LTitle)); rClose = new Rectangle(S(lw - 32), 0, S(32), S(LTitle));
+                rMenu = new Rectangle(S(lw - 96), 0, S(32), S(LTitle)); rMin = new Rectangle(S(lw - 64), 0, S(32), S(LTitle)); rClose = new Rectangle(S(lw - 32), 0, S(32), S(LTitle));
                 rLink = new Rectangle(S(lw - 112), by, S(100), S(26));
                 Invalidate();
             }
@@ -584,6 +585,10 @@ namespace Jeannot
                     SetWindowPos(Handle, IntPtr.Zero /*HWND_TOP*/, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 /*NOSIZE|NOMOVE|NOACTIVATE*/);
                     m.Result = new IntPtr(3); return;
                 }
+                if (m.Msg == 0xA5 /*WM_NCRBUTTONUP*/ && m.WParam.ToInt32() == 2 /*HTCAPTION*/)
+                {
+                    menu.Show(Cursor.Position); return;       // the title bar shows the same menu, not the system one
+                }
                 if (m.Msg == 0x231 /*WM_ENTERSIZEMOVE*/) sizing = true;
                 if (m.Msg == TaskbarButtonCreated && TaskbarButtonCreated != 0)
                 {
@@ -601,7 +606,7 @@ namespace Jeannot
                 {
                     var p = PointToClient(new Point((short)(m.LParam.ToInt64() & 0xFFFF), (short)((m.LParam.ToInt64() >> 16) & 0xFFFF)));
                     // the edges stay client area: the window resizes itself there (OnMouseDown/Move/Up), see DragEdge
-                    if (Edge(p) == 0 && p.Y < S(LTitle) && !rMin.Contains(p) && !rClose.Contains(p)) m.Result = new IntPtr(2);   // HTCAPTION: drag by the title bar
+                    if (Edge(p) == 0 && p.Y < S(LTitle) && !rMenu.Contains(p) && !rMin.Contains(p) && !rClose.Contains(p)) m.Result = new IntPtr(2);   // HTCAPTION: drag by the title bar
                 }
                 if (m.Msg == WM_SIZE)
                 {
@@ -698,7 +703,7 @@ namespace Jeannot
             {
                 if (dragEdge != 0) { DragEdge(); return; }
                 base.OnMouseMove(e);
-                int h = rMin.Contains(e.Location) ? 1 : rClose.Contains(e.Location) ? 2 : (!pTeach && rLink.Contains(e.Location)) ? 3 : 0;
+                int h = rMenu.Contains(e.Location) ? 4 : rMin.Contains(e.Location) ? 1 : rClose.Contains(e.Location) ? 2 : (!pTeach && rLink.Contains(e.Location)) ? 3 : 0;
                 var ec = EdgeCursor(Edge(e.Location));
                 Cursor = ec ?? (h == 3 ? Cursors.Hand : Cursors.Default);
                 if (h != hover) { hover = h; Invalidate(); }
@@ -738,7 +743,8 @@ namespace Jeannot
                     return;
                 }
                 if (e.Button != MouseButtons.Left) return;
-                if (rMin.Contains(e.Location)) MinimizeByUser();
+                if (rMenu.Contains(e.Location)) menu.Show(this, new Point(rMenu.Left, rMenu.Bottom));
+                else if (rMin.Contains(e.Location)) MinimizeByUser();
                 else if (rClose.Contains(e.Location)) CloseByUser();
                 else if (!pTeach && rLink.Contains(e.Location)) { if (pFinished) OpenReport(); else OpenFeedback(); }
             }
@@ -882,7 +888,8 @@ namespace Jeannot
                     if (teachStarts && iconic) { RestoreQuietly(); Flash(); }
                     else if (wantMin && !iconic && key != autoMinKey) { autoMinKey = key; selfMin = true; ShowWindow(Handle, 7 /*SW_SHOWMINNOACTIVE*/); selfMin = false; autoMinimized = true; }
                     else if (!wantMin && iconic && autoMinimized) RestoreQuietly();
-                    KeepOnTop();
+                    // no KeepOnTop() here: topmost stays set once applied; re-applying it every second put the
+                    // window above its own right-click menu and tooltips (both are topmost popups)
                 }
                 UpdateTaskbar(tState, tValue);
                 Invalidate();
@@ -964,7 +971,13 @@ namespace Jeannot
                 // title bar
                 using (var b = new SolidBrush(CTitle)) g.FillRectangle(b, 0, 0, w, S(LTitle));
                 if (appIcon != null) g.DrawIcon(appIcon, new Rectangle(S(10), S(7), S(14), S(14)));
-                TextRenderer.DrawText(g, "Jeannot · SOLIDWORKS", fTitle, new Rectangle(S(30), 0, S(lw - 100), S(LTitle)), CDim, one);
+                TextRenderer.DrawText(g, "Jeannot · SOLIDWORKS", fTitle, new Rectangle(S(30), 0, S(lw - 130), S(LTitle)), CDim, one);
+                if (hover == 4) using (var b = new SolidBrush(CHover)) g.FillRectangle(b, rMenu);
+                using (var b = new SolidBrush(hover == 4 ? CFg : CDim))        // menu button: three dots
+                {
+                    int cx = rMenu.X + rMenu.Width / 2, cy = rMenu.Y + rMenu.Height / 2, d = Math.Max(2, S(3));
+                    for (int i = -1; i <= 1; i++) g.FillEllipse(b, cx + i * S(6) - d / 2, cy - d / 2, d, d);
+                }
                 if (hover == 1) using (var b = new SolidBrush(CHover)) g.FillRectangle(b, rMin);
                 if (hover == 2) using (var b = new SolidBrush(CClose)) g.FillRectangle(b, rClose);
                 using (var pen = new Pen(hover == 1 ? CFg : CDim, Math.Max(1f, s)))
