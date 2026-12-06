@@ -33,4 +33,8 @@ Check "sw_api_reflect" ($r[5].result.content[0].text -match "InsertStructuralWel
 Check "sw_docs_search" ($r[6].result.content[0].text -match "InsertStructuralWeldment5|being built") ($r[6].result.content[0].text -split "`n")[0]
 Check "sw_docs_read" ($r[7].result.content[0].text -match "Jeannot") ""
 Check "unknown method" ($r[8].error.code -eq -32601) ""
+# The example config must stay valid JSON (backslashes escaped), or a copied file silently gives the defaults.
+$example = Join-Path $PSScriptRoot "..\jeannot.config.example.json"
+$cfg = $null; try { $cfg = Get-Content $example -Raw | ConvertFrom-Json } catch { }
+Check "config example" ($cfg -ne $null -and $cfg.workspace -like "*\Documents\jeannot") $(if ($cfg) { $cfg.workspace } else { "not valid JSON" })
 if ($fail) { exit 1 }

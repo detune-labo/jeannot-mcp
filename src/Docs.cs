@@ -37,6 +37,8 @@ namespace Jeannot
         static Dictionary<string, int> byPath;
         static double avgLen;
         public static string BuildStatus;       // non-null while indexing in the background
+        static int BuildDone, BuildTotal;       // help files decompiled and indexed so far, for sw_status
+        static DateTime BuildStarted;
 
         public static bool Ready { get { return File.Exists(IndexFile); } }
 
@@ -114,9 +116,11 @@ namespace Jeannot
             var post = new Dictionary<string, List<int>>();   // term -> [doc, tf, doc, tf...]
             var toc = new StringBuilder();
             int i = 0;
+            BuildTotal = sources.Count; BuildDone = 0; BuildStarted = DateTime.Now;
             foreach (var s in sources)
             {
                 i++;
+                BuildDone = i - 1;
                 string chm = Path.GetFileNameWithoutExtension(s.Value).ToLowerInvariant();
                 string rel = Scopes[s.Key] + "/" + chm;
                 string dir = Path.Combine(Root, rel.Replace('/', '\\'));
@@ -355,24 +359,55 @@ namespace Jeannot
         }
 
         // ------------------------------------------------------------------ knowledge files (repo + learned)
-        public class Note { public string Id, Title, Scope, File; }
+        public class Note { public string Id, Title, Scope, File; public bool User, Overrides; }
 
+        /// Guides and recipes. A recipe the user learned (sw_learn) wins over a shipped one with the same id:
+        /// it is newer knowledge from this installation.
         public static List<Note> Notes()
         {
             var l = new List<Note>();
-            Action<string, string> add = (dir, scope) =>
+            var ids = new Dictionary<string, Note>(StringComparer.OrdinalIgnoreCase);
+            Action<string, string, bool> add = (dir, scope, user) =>
             {
                 if (!Directory.Exists(dir)) return;
                 foreach (var f in Directory.GetFiles(dir, "*.md").OrderBy(x => x))
                 {
+                    var id = scope + "/" + Path.GetFileNameWithoutExtension(f);
+                    Note prev;
+                    if (ids.TryGetValue(id, out prev)) { prev.Overrides = true; continue; }
                     var first = File.ReadLines(f, Encoding.UTF8).FirstOrDefault() ?? "";
-                    l.Add(new Note { Id = scope + "/" + Path.GetFileNameWithoutExtension(f), Title = first.TrimStart('#', ' '), Scope = scope, File = f });
+                    var n = new Note { Id = id, Title = first.TrimStart('#', ' '), Scope = scope, File = f, User = user };
+                    ids[id] = n;
+                    l.Add(n);
                 }
             };
-            add(Path.Combine(Config.KnowledgeDir, "guides"), "guide");
-            add(Path.Combine(Config.KnowledgeDir, "recipes"), "recipe");
-            add(Config.UserRecipesDir, "recipe");
+            add(Path.Combine(Config.KnowledgeDir, "guides"), "guide", false);
+            add(Config.UserRecipesDir, "recipe", true);
+            add(Path.Combine(Config.KnowledgeDir, "recipes"), "recipe", false);
             return l;
+        }
+
+        /// One line for sw_status: the documentation index and the knowledge files.
+        public static string StatusLine()
+        {
+            string idx;
+            if (Ready) idx = "ready (built " + File.GetLastWriteTime(IndexFile).ToString("yyyy-MM-dd") + ", " + new FileInfo(IndexFile).Length / 1048576 + " MB)";
+            else if (Interop.ApiDir == null) idx = "no SOLIDWORKS help found";
+            else
+            {
+                // A lock left by a process that died (VS Code closed during indexing) must not block the index forever.
+                if (BuildStatus == "by another jeannot process" && !BuildingElsewhere()) { BuildStatus = null; EnsureInBackground(); }
+                if (BuildTotal > 0 && BuildDone > 0)
+                {
+                    double secs = (DateTime.Now - BuildStarted).TotalSeconds, left = secs / BuildDone * (BuildTotal - BuildDone);
+                    idx = "building " + BuildDone + "/" + BuildTotal + " help files (" + (100 * BuildDone / BuildTotal) + " %), ~" + Math.Max(1, (int)Math.Round(left / 60)) + " min left";
+                }
+                else idx = BuildStatus == null ? "missing (run jeannot.exe --index)" : "building (" + BuildStatus + ")";
+            }
+            var notes = Notes();
+            int user = notes.Count(x => x.User), shipped = notes.Count(x => !x.User);
+            int over = notes.Count(x => x.User && x.Overrides);
+            return "docs index: " + idx + " | knowledge: " + shipped + " shipped guides/recipes, " + user + " learned recipe(s)" + (over > 0 ? " (" + over + " replace a shipped one)" : "");
         }
 
         // ------------------------------------------------------------------ search
@@ -392,7 +427,7 @@ namespace Jeannot
                         return new { x, s = terms.Count(t => toks.Contains(t)) == terms.Count ? terms.Sum(t => toks.Count(k => k == t)) + 10 * terms.Count(t => tt.Contains(t)) : 0 }; })
                     .Where(x => x.s > 0).OrderByDescending(x => x.s).Take(scope == "all" ? 3 : n))
                 {
-                    sb.Append(note.x.Id).Append("  ").Append(note.x.Title).Append('\n');
+                    sb.Append(note.x.Id).Append(note.x.User ? " (learned)" : "").Append("  ").Append(note.x.Title).Append('\n');
                     shown++;
                 }
             }

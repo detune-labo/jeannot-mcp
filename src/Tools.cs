@@ -48,7 +48,7 @@ namespace Jeannot
                 T("sw_addin", "List add-ins (Simulation, Flow, Routing, CAM, Design Checker…) with their state, or load/unload one. Load before using its API.", S("load", "string", "Title, ProgID, GUID or DLL", "unload", "string", "Same", "startup", "boolean", "Also load it at every SOLIDWORKS start (or not)")),
                 T("sw_command", "Run a UI command (swCommands_e name/number, opens its PropertyManager) or a macro (.swp/.swb/.dll).", S("command", "string", "e.g. Extrude or 2010", "macro", "string", "Macro path", "procedure", "string", "Macro procedure (main)")),
                 T("sw_tree", "FeatureManager tree, one line per feature with errors.", S("sub", "boolean", "Include sub-features", "filter", "string", "Type or name substring"), true),
-                T("sw_check", "Problems only: rebuild errors, under/over-defined sketches, unfolding, assembly constraints/interferences, dangling drawing annotations.", S("unfold", "boolean", "Test every sheet-metal flat pattern", "interference", "boolean", "Run interference detection")),
+                T("sw_check", "Problems only: rebuild errors, under/over-defined sketches, DimXpert (dangling, bare, duplicated), unfolding, assembly constraints/interferences, dangling drawing annotations on every sheet.", S("unfold", "boolean", "Test every sheet-metal flat pattern", "interference", "boolean", "Run interference detection", "limit", "integer", "Interfering pairs listed (20)")),
                 T("sw_measure", "Mass, volume, bounding box, material, configurations, custom properties.", S("bodies", "boolean", "List solid bodies"), true),
                 T("sw_view", "PNG of the active document, background cropped.", S("view", "string", "iso|front|top|right|back|left|bottom|dimetric|trimetric|current|grid (4 views)", "width", "integer", "Pixels (800)", "path", "string", "Save inside the workspace", "region", "array", "Drawings: [x1,y1,x2,y2] sheet mm to zoom into (read details)"), true),
                 T("sw_selection", "What the user selected in SOLIDWORKS: type, SelectByID2 string, point, face/edge geometry. Kept as $sel1…", null, true),
@@ -133,7 +133,7 @@ namespace Jeannot
                     case "sw_addin": return Model.AddIn(Str(a, "load"), Str(a, "unload"), a.ContainsKey("startup") ? (bool?)Bool(a, "startup") : null);
                     case "sw_command": return Model.Command(Str(a, "command"), Str(a, "macro"), Str(a, "module"), Str(a, "procedure"));
                     case "sw_tree": return Model.Tree(Bool(a, "sub"), Str(a, "filter"), Int(a, "limit"));
-                    case "sw_check": return Model.Check(Bool(a, "unfold"), Bool(a, "interference"));
+                    case "sw_check": return Model.Check(Bool(a, "unfold"), Bool(a, "interference"), Int(a, "limit"));
                     case "sw_measure": return Model.Measure(Bool(a, "bodies"));
                     case "sw_view": return Model.View(Str(a, "view"), Int(a, "width"), Str(a, "path"), Bool(a, "clean", true), Arr(a, "region") == null ? null : Arr(a, "region").Select(x => System.Convert.ToDouble(x, System.Globalization.CultureInfo.InvariantCulture)).ToArray());
                     case "sw_selection": return Model.Selection();

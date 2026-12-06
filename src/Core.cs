@@ -20,6 +20,7 @@ namespace Jeannot
         public static string[] ReadOnly = new string[0];
         public static string SwOverride;
         public static string Source = "(defaults)";
+        public static string Problem;            // a config file that could not be read (shown by sw_status)
 
         public static string ExeDir { get { return Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location); } }
         public static string RepoDir { get { return Path.GetDirectoryName(ExeDir); } }
@@ -54,7 +55,13 @@ namespace Jeannot
                     if (j.TryGetValue("feedback_url", out o) && o is string && ((string)o).Length > 0) Progress.FeedbackUrl = (string)o;
                     Source = f;
                 }
-                catch (Exception e) { Program.Log("bad config " + f + ": " + e.Message); }
+                catch (Exception e)
+                {
+                    // An unreadable file must not silently give the defaults: try the next one and tell sw_status.
+                    Program.Log("bad config " + f + ": " + e.Message);
+                    Problem = "could not read " + f + ": " + e.Message;
+                    continue;
+                }
                 break;
             }
         }

@@ -48,7 +48,8 @@ namespace Jeannot
             }
             if (active != null) { double m; sb.Append("units: ").Append(Sw.DocUnit(active, out m)).Append('\n'); }
             sb.Append("workspace: ").Append(Config.Workspace).Append(Config.ReadOnly.Length > 0 ? " | read-only: " + string.Join("; ", Config.ReadOnly) : "").Append('\n');
-            sb.Append("docs index: ").Append(Docs.Ready ? "ready" : Docs.BuildStatus ?? "missing (run jeannot.exe --index)");
+                        sb.Append(Docs.StatusLine()).Append('\n');
+            sb.Append("config: ").Append(Config.Source).Append(Config.Problem == null ? "" : " | " + Config.Problem);
             if (Sw.State.Count > 0) sb.Append("\nsaved objects: ").Append(string.Join(", ", Sw.State.Keys.Select(k => "$" + k)));
             return Result.Text(sb.ToString());
         }
@@ -569,7 +570,8 @@ namespace Jeannot
         {
             var doc = Conn.Doc;
             limit = limit <= 0 ? 200 : limit;
-            var sb = new StringBuilder(doc.GetTitle() + " | config " + ((Configuration)doc.GetActiveConfiguration()).Name + "\n");
+            var cfgName = CfgName(doc);
+            var sb = new StringBuilder(doc.GetTitle() + (cfgName == null ? "" : " | config " + cfgName) + "\n");
             int n = 0, errs = 0;
             var f = (Feature)doc.FirstFeature();
             while (f != null)
@@ -605,7 +607,7 @@ namespace Jeannot
         }
 
         // ------------------------------------------------------------------ sw_check
-        public static Result Check(bool unfold, bool interference)
+        public static Result Check(bool unfold, bool interference, int limit = 0)
         {
             var doc = Conn.Doc;
             var sb = new StringBuilder();
@@ -666,30 +668,96 @@ namespace Jeannot
                     var idm = asm.InterferenceDetectionManager;
                     idm.TreatCoincidenceAsInterference = false;
                     int k = idm.GetInterferenceCount();
-                    sb.Append(k == 0 ? "no interferences\n" : k + " INTERFERENCE(S)\n");
+                    sb.Append(k == 0 ? "no interferences\n" : k + " INTERFERENCE(S)");
                     if (k > 0)
-                        foreach (IInterference i in ((object[])idm.GetInterferences()).Take(10))
-                            sb.Append("  ").Append(string.Join(" × ", ((object[])i.Components).Cast<Component2>().Select(c => c.Name2))).Append(" vol ").Append(N(i.Volume * 1e9)).Append(" mm³\n");
+                    {
+                        // One line per pair of components (largest volume first): a bolt through a plate is one problem, not six.
+                        var pairs = ((object[])idm.GetInterferences() ?? new object[0]).Cast<IInterference>()
+                            .Select(i => new { Key = string.Join(" × ", ((object[])i.Components).Cast<Component2>().Select(c => c.Name2).OrderBy(x => x, StringComparer.OrdinalIgnoreCase)), Vol = i.Volume * 1e9 })
+                            .GroupBy(x => x.Key).Select(g => new { g.Key, Vol = g.Sum(x => x.Vol), N = g.Count() })
+                            .OrderByDescending(x => x.Vol).ToList();
+                        int max = limit <= 0 ? 20 : limit;
+                        sb.Append(" between ").Append(pairs.Count).Append(" pair(s) of components\n");
+                        foreach (var p in pairs.Take(max))
+                            sb.Append("  ").Append(p.Key).Append(" vol ").Append(N(p.Vol)).Append(" mm³").Append(p.N > 1 ? " (" + p.N + " regions)" : "").Append('\n');
+                        if (pairs.Count > max) sb.Append("  … ").Append(pairs.Count - max).Append(" more pair(s) (raise limit)\n");
+                    }
                     idm.Done();
                 }
             }
             if (type == (int)swDocumentTypes_e.swDocDRAWING)
             {
-                var v = (View)((DrawingDoc)doc).GetFirstView();
-                int dangling = 0, views = 0;
-                while (v != null)
+                // Every sheet, not only the active one: GetViews gives, per sheet, the sheet view followed by its views.
+                int views = 0;
+                foreach (object[] sheet in (object[])((DrawingDoc)doc).GetViews() ?? new object[0])
                 {
-                    views++;
-                    var anns = (object[])v.GetAnnotations();
-                    if (anns != null) dangling += anns.Cast<Annotation>().Count(x => x.IsDangling());
-                    v = (View)v.GetNextView();
+                    if (sheet == null || sheet.Length == 0) continue;
+                    string sheetName = ((View)sheet[0]).Name;
+                    int dangling = 0;
+                    foreach (View v in sheet)
+                    {
+                        if (v != sheet[0]) views++;
+                        var anns = (object[])v.GetAnnotations();
+                        if (anns != null) dangling += anns.Cast<Annotation>().Count(x => x.IsDangling());
+                    }
+                    if (dangling > 0) sb.Append(dangling).Append(" DANGLING annotation(s) on sheet ").Append(sheetName).Append('\n');
                 }
-                sb.Append(views - 1 > 0 ? "" : "drawing has no model views\n");
-                if (dangling > 0) sb.Append(dangling).Append(" DANGLING annotation(s)\n");
+                if (views == 0) sb.Append("drawing has no model views\n");
             }
+            string dxInfo = type == (int)swDocumentTypes_e.swDocPART ? CheckDimXpert(doc, sb) : null;
             int ww = doc.Extension.GetWhatsWrongCount();
             if (ww > 0 && sb.Length == 0) sb.Append("What's Wrong lists ").Append(ww).Append(" item(s)\n");
-            return Result.Text(sb.Length == 0 ? "OK: no problems found" : sb.ToString().TrimEnd());
+            return Result.Text(sb.Length == 0 ? "OK: no problems found" + (dxInfo == null ? "" : " (" + dxInfo + ")") : sb.ToString().TrimEnd() + (dxInfo == null ? "" : "\n" + dxInfo));
+        }
+
+        static string CfgName(ModelDoc2 doc)
+        {
+            var c = doc.GetActiveConfiguration() as Configuration;   // drawings have none
+            return c == null ? null : c.Name;
+        }
+
+        /// DimXpert problems that the FeatureManager does not show: annotations that lost their feature or dangle,
+        /// features that carry nothing, and features defined twice on the same faces (a repeated auto scheme).
+        /// Late-bound (swdimxpert interop is not referenced by the build). Returns a summary, or null without DimXpert.
+        static string CheckDimXpert(ModelDoc2 doc, StringBuilder sb)
+        {
+            try
+            {
+                var cfg = CfgName(doc);
+                var mgr = cfg == null ? null : doc.Extension.get_DimXpertManager(cfg, false);
+                if (mgr == null) return null;
+                dynamic dxp = mgr.DimXpertPart;
+                if (dxp == null) return null;
+                var anns = (object[])dxp.GetAnnotations() ?? new object[0];
+                var feats = (object[])dxp.GetFeatures() ?? new object[0];
+                if (anns.Length == 0 && feats.Length == 0) return null;
+                var unlinked = new List<string>();
+                foreach (dynamic a in anns) if ((object)a.Feature == null) unlinked.Add((string)a.Name);
+                if (unlinked.Count > 0) sb.Append("DimXpert: ").Append(unlinked.Count).Append(" annotation(s) without a feature (dangling, red arrow in the DimXpert tree): ").Append(string.Join(", ", unlinked.Take(10))).Append('\n');
+                int dangling = ((object[])doc.Extension.GetAnnotations() ?? new object[0]).Cast<Annotation>().Count(x => x.IsDangling());
+                if (dangling > 0) sb.Append(dangling).Append(" DANGLING model annotation(s) (a frame lost its datum or feature: fix or delete it)\n");
+                // GetAppliedFeatures gives the feature a member belongs to (hole → pattern): members are covered by it.
+                var bare = new List<string>();
+                var byFaces = new Dictionary<string, List<string>>();
+                foreach (dynamic ft in feats)
+                {
+                    string name = ft.Name;
+                    if ((int)ft.GetAppliedAnnotationCount() == 0 && (int)ft.GetAppliedFeatureCount() == 0) bare.Add(name);
+                    var faces = ((object[])ft.GetFaces() ?? new object[0]).Cast<Face2>()
+                        .Select(fc => { var b = (double[])fc.GetBox(); return string.Join(",", b.Select(x => Math.Round(x * 1e5))) + "/" + Math.Round(fc.GetArea() * 1e8); })
+                        .OrderBy(x => x).ToArray();
+                    if (faces.Length == 0) continue;
+                    var key = (int)ft.Type + "|" + string.Join(";", faces);
+                    List<string> l;
+                    if (!byFaces.TryGetValue(key, out l)) byFaces[key] = l = new List<string>();
+                    l.Add(name);
+                }
+                foreach (var d in byFaces.Values.Where(x => x.Count > 1))
+                    sb.Append("DimXpert: duplicated feature on the same faces: ").Append(string.Join(" = ", d)).Append(" (auto scheme run twice?)\n");
+                if (bare.Count > 0) sb.Append("DimXpert: ").Append(bare.Count).Append(" feature(s) with no annotation: ").Append(string.Join(", ", bare.Take(10))).Append('\n');
+                return "DimXpert: " + anns.Length + " annotation(s) on " + feats.Length + " feature(s) checked";
+            }
+            catch (Exception e) { return "DimXpert not checked: " + e.Message; }
         }
 
         // ------------------------------------------------------------------ sw_measure
@@ -700,8 +768,15 @@ namespace Jeannot
             int type = doc.GetType();
             double um; string u = Sw.DocUnit(doc, out um);
             var cfgs = (string[])doc.GetConfigurationNames() ?? new string[0];
-            sb.Append(doc.GetTitle()).Append(" | config ").Append(((Configuration)doc.GetActiveConfiguration()).Name)
-              .Append(cfgs.Length > 1 ? " (of " + string.Join(", ", cfgs) + ")" : "").Append('\n');
+            var cfgName = CfgName(doc);
+            sb.Append(doc.GetTitle());
+            if (cfgName != null) sb.Append(" | config ").Append(cfgName).Append(cfgs.Length > 1 ? " (of " + string.Join(", ", cfgs) + ")" : "");
+            else if (type == (int)swDocumentTypes_e.swDocDRAWING)
+            {
+                var sheets = (string[])((DrawingDoc)doc).GetSheetNames() ?? new string[0];
+                sb.Append(" | drawing, ").Append(sheets.Length).Append(" sheet(s): ").Append(string.Join(", ", sheets));
+            }
+            sb.Append('\n');
             if (type != (int)swDocumentTypes_e.swDocDRAWING)
             {
                 var mp = (MassProperty)doc.Extension.CreateMassProperty();
@@ -723,7 +798,7 @@ namespace Jeannot
                         sb.Append("  ").Append(b.Name).Append(": ").Append(N((c[3] - c[0]) * 1000)).Append(" × ").Append(N((c[4] - c[1]) * 1000)).Append(" × ").Append(N((c[5] - c[2]) * 1000)).Append(" mm\n");
                     }
             }
-            foreach (var cfg in new[] { "", ((Configuration)doc.GetActiveConfiguration()).Name })
+            foreach (var cfg in cfgName == null ? new[] { "" } : new[] { "", cfgName })
             {
                 var cpm = doc.Extension.get_CustomPropertyManager(cfg);
                 var names = (string[])cpm.GetNames();
@@ -1067,8 +1142,48 @@ namespace Jeannot
             int op = (int)swSaveAsOptions_e.swSaveAsOptions_Silent;
             if (copy || !native) op |= (int)swSaveAsOptions_e.swSaveAsOptions_Copy;
             int e = 0, w = 0;
-            bool ok = doc.Extension.SaveAs(path, (int)swSaveAsVersion_e.swSaveAsCurrentVersion, op, null, ref e, ref w);
-            return Result.Text((ok ? (native && !copy ? "saved " : "exported ") : "save failed (" + (swFileSaveError_e)e + "): ") + path + (w != 0 ? " (warnings " + (swFileSaveWarning_e)w + ")" : ""), !ok);
+            object export = null;
+            bool allSheets = false;
+            if (ext == ".pdf" && doc.GetType() == (int)swDocumentTypes_e.swDocDRAWING)
+            {
+                // Without export data SOLIDWORKS writes only the active sheet (or what the last manual export chose).
+                var pdf = Conn.App.GetExportFileData((int)swExportDataFileType_e.swExportPdfData) as ExportPdfData;
+                // SetSheets answers false with a null list even though it works: give the names.
+                if (pdf != null) { pdf.SetSheets((int)swExportDataSheetsToExport_e.swExportData_ExportAllSheets, ((DrawingDoc)doc).GetSheetNames()); export = pdf; allSheets = true; }
+            }
+            bool ok = doc.Extension.SaveAs(path, (int)swSaveAsVersion_e.swSaveAsCurrentVersion, op, export, ref e, ref w);
+            if (ok)
+            {
+                int sheets = allSheets ? ((string[])((DrawingDoc)doc).GetSheetNames() ?? new string[0]).Length : 0;
+                return Result.Text((native && !copy ? "saved " : "exported ") + path + (sheets > 0 ? " (" + sheets + " sheet(s))" : "") + (w != 0 ? " (warnings " + Flags(typeof(swFileSaveWarning_e), w) + ")" : ""));
+            }
+            return Result.Fail("save failed (" + Flags(typeof(swFileSaveError_e), e) + "): " + path + SaveDiagnosis(path, ext, native));
+        }
+
+        /// The names of all bits set in a flags code, e.g. "swFileLockError | swGenericSaveError".
+        static string Flags(Type enumType, int code)
+        {
+            var names = Enum.GetValues(enumType).Cast<object>().Select(x => System.Convert.ToInt32(x)).Distinct()
+                .Where(b => b != 0 && (code & b) == b).Select(b => Enum.GetName(enumType, b)).ToList();
+            return names.Count == 0 ? code.ToString(CultureInfo.InvariantCulture) : string.Join(" | ", names);
+        }
+
+        /// Why a save could fail, from what the file system says.
+        static string SaveDiagnosis(string path, string ext, bool native)
+        {
+            var why = new List<string>();
+            if (path.Length >= 260) why.Add("the path has " + path.Length + " characters (limit 259): use a shorter folder or name");
+            if (File.Exists(path))
+            {
+                if ((File.GetAttributes(path) & FileAttributes.ReadOnly) != 0) why.Add("the file is marked read-only");
+                try { using (new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) { } }
+                catch (IOException) { why.Add("the file is open in another program (a PDF viewer, Excel, another SOLIDWORKS window…): close it and retry"); }
+                catch (UnauthorizedAccessException) { why.Add("no permission to write the file"); }
+            }
+            var known = new[] { ".pdf", ".step", ".stp", ".igs", ".iges", ".x_t", ".x_b", ".sat", ".stl", ".3mf", ".dxf", ".dwg", ".jpg", ".png", ".tif", ".edrw", ".eprt", ".easm", ".3dxml", ".obj", ".ply", ".wrl", ".vda", ".ifc", ".glb", ".gltf", ".html" };
+            if (!native && !known.Contains(ext)) why.Add("'" + ext + "' may not be an export format of this document type");
+            if (why.Count == 0) why.Add("the file system shows nothing wrong: look for a [dialog] line, or save the document natively first");
+            return "\n  - " + string.Join("\n  - ", why);
         }
     }
 }
