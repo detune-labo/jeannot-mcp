@@ -12,6 +12,50 @@ function Tool($name, $json) {
 }
 function Check($label, $ok, $detail) { if ($ok) { "PASS $label" } else { "FAIL $label`n$detail"; $script:fail++ } }
 
+"== sw_image (no SOLIDWORKS needed)"
+$imgDir = Join-Path ([IO.Path]::GetTempPath()) ("jeannot-image-test-" + $PID)
+New-Item -ItemType Directory -Force $imgDir | Out-Null
+Add-Type -AssemblyName System.Drawing
+$bm = New-Object System.Drawing.Bitmap 1000, 600
+$g = [System.Drawing.Graphics]::FromImage($bm); $g.Clear([System.Drawing.Color]::White)
+$g.DrawLine((New-Object System.Drawing.Pen ([System.Drawing.Color]::Black), 3), 100, 300, 900, 300); $g.Dispose()
+$png = Join-Path $imgDir "line.png"; $bm.Save($png, [System.Drawing.Imaging.ImageFormat]::Png); $bm.Dispose()
+$pj = $png.Replace("\", "\\")
+$o = Tool "sw_image" ('{"action":"info","path":"' + $pj + '"}')
+Check "info: size" ($o -match "1000 x 600 px") $o
+$o = Tool "sw_image" ('{"action":"grid","path":"' + $pj + '","region":[50,250,950,350]}')
+Check "grid on a region: one image" ($LASTEXITCODE -eq 0 -and $o -match "\[image\] .+\.png") $o
+$o = Tool "sw_image" ('{"action":"calibrate","path":"' + $pj + '","points":[[100,300],[900,300]],"mm":200}')
+Check "calibrate: 4 px/mm" ($o -match "scale: 4 px/mm") $o
+$o = Tool "sw_image" ('{"action":"measure","path":"' + $pj + '","points":[[100,300],[500,300],[500,600]]}')
+Check "measure: 100 mm, then 75 mm, total 175" ($o -match "= 100 mm" -and $o -match "= 75 mm" -and $o -match "total: 175 mm") $o
+# A one-page A4 PDF with a 100 mm line, written by hand (PDF units: 1/72 in)
+$k = 72 / 25.4; $x1 = [math]::Round(50 * $k, 3); $x2 = [math]::Round(150 * $k, 3); $y = [math]::Round(148.5 * $k, 3)
+$stream = "2 w $x1 $y m $x2 $y l S".Replace(",", ".")
+$objs = @("<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.276 841.89] /Contents 4 0 R >>",
+    "<< /Length $($stream.Length) >>`nstream`n$stream`nendstream")
+$sb = New-Object System.Text.StringBuilder; [void]$sb.Append("%PDF-1.4`n"); $offs = @()
+for ($i = 0; $i -lt $objs.Count; $i++) { $offs += $sb.Length; [void]$sb.Append("$($i + 1) 0 obj`n$($objs[$i])`nendobj`n") }
+$xref = $sb.Length
+[void]$sb.Append("xref`n0 $($objs.Count + 1)`n0000000000 65535 f `n")
+foreach ($o2 in $offs) { [void]$sb.Append(("{0:D10} 00000 n `n" -f $o2)) }
+[void]$sb.Append("trailer`n<< /Size $($objs.Count + 1) /Root 1 0 R >>`nstartxref`n$xref`n%%EOF`n")
+$pdf = Join-Path $imgDir "line.pdf"; [IO.File]::WriteAllText($pdf, $sb.ToString(), [Text.Encoding]::ASCII)
+$fj = $pdf.Replace("\", "\\")
+$o = Tool "sw_image" ('{"action":"info","path":"' + $fj + '"}')
+Check "pdf: rendered, A4 found" ($LASTEXITCODE -eq 0 -and $o -match "pages 1" -and $o -match "\(A4\)") $o
+# the line is 100 mm on the paper: find its ends in the rendered page and measure with the paper scale
+$m = [regex]::Match($o, "page 1: (\d+) x (\d+) px"); $w = [int]$m.Groups[1].Value
+$o = Tool "sw_image" ('{"action":"measure","path":"' + $fj + '","points":[[' + ($w * 50 / 210) + ',0],[' + ($w * 150 / 210) + ',0]]}')
+Check "pdf: paper scale gives 100 mm" ($o -match "= 100 mm") $o
+$o = Tool "sw_image" ('{"action":"view","path":"' + $fj + '","page":2}')
+Check "pdf: page out of range is explained" ($LASTEXITCODE -ne 0 -and $o -match "has 1 page") $o
+# calibrations of the test files are not kept
+$sf = Join-Path $env:LOCALAPPDATA "jeannot\image-scales.txt"
+if (Test-Path $sf) { $keep = @(Get-Content $sf -Encoding UTF8 | Where-Object { $_ -notlike "*jeannot-image-test-*" }); [IO.File]::WriteAllLines($sf, [string[]]$keep) }
+Remove-Item $imgDir -Recurse -Force -ErrorAction SilentlyContinue
+
 foreach ($f in Get-ChildItem (Join-Path $PSScriptRoot "..\examples") -Filter *.jsonl) {
     "== $($f.Name)"
     foreach ($line in Get-Content $f.FullName) {

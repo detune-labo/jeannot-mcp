@@ -42,6 +42,7 @@ namespace Jeannot
                     Progress.Demo(s => stdout.WriteLine(s));
                     return 0;
                 }
+                if (args.Length >= 5 && args[0] == "--pdf-page") { Images.PdfChild(args, stdout); return 0; }   // used by sw_image
                 if (args.Length >= 1 && args[0] == "--index")
                 {
                     Docs.Build(args.Contains("--force"), s => stdout.WriteLine(s));

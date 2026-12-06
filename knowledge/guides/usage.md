@@ -67,6 +67,19 @@ calls SOLIDWORKS recorded and the user's note: reproduce them, verify, and `sw_l
 **Teach** on their own; their demonstration then arrives as a `[teach]` block appended to your next tool result. The journal is
 written in blocks: if nothing was recorded, ask for a recorded macro (`sw_journal macro=`).
 
+## 1c. Reading a drawing from an image or PDF: `sw_image`
+Before modeling from a picture or a PDF, read it with `sw_image` (it does not need SOLIDWORKS), following recipe/drawing-reading:
+1. `action=grid` on the whole image: a labelled px grid, to find each view and dimension.
+2. `action=crop region=[x1,y1,x2,y2]` (px of the full image) for each view: enlarged with bicubic interpolation (up to 1600 px).
+   Add `grid=true` to read coordinates inside the crop. Read dimensions only from crops, never from the thumbnail.
+3. `action=calibrate points=[[x1,y1],[x2,y2]] mm=<real distance>` on a safe dimension (overall length, a Ø): the px/mm is kept
+   per image (per page for PDFs).
+4. `action=measure points=[[x,y],…]` gives each segment in mm (and dx, dy): every dimension you read must match what you measure.
+
+PDF: `page=N` (from 1). Pages are rendered by Windows at 3000 px wide; coordinates are px of that page. Until you calibrate, the
+scale is **mm on the paper** (the paper size is recognized: A4, A3…), so multiply by the drawing scale, or calibrate on a dimension.
+`action=info` gives the size, the pages and the scale in use.
+
 ## 2. Conventions
 - **Units:** the API uses meters and radians. Every tool argument also accepts `"20mm"`, `"1.5in"`, `"30deg"`.
   `sw_sketch` takes bare numbers in the document units (or `units=mm|in`).

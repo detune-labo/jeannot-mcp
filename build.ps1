@@ -28,9 +28,14 @@ $src = Get-ChildItem (Join-Path $root "src") -Filter *.cs | ForEach-Object { $_.
 # UI Automation (part of Windows' .NET Framework 4): reads the text of SOLIDWORKS task dialogs.
 $wpf = Join-Path $env:WINDIR "Microsoft.NET\Framework64\v4.0.30319\WPF"
 
+# Windows Runtime (sw_image renders PDF pages with Windows.Data.Pdf): metadata every Windows 10/11 has, no DLL to ship.
+$net = Join-Path $env:WINDIR "Microsoft.NET\Framework64\v4.0.30319"
+$wmd = Join-Path $env:WINDIR "System32\WinMetadata"
+$winrt = @("/r:$net\System.Runtime.dll", "/r:$net\System.Runtime.WindowsRuntime.dll") + (@("Foundation", "Storage", "Data", "UI") | ForEach-Object { "/r:$wmd\Windows.$_.winmd" })
+
 & $csc /nologo /target:exe /platform:x64 /optimize+ /nowarn:1591,0219,0168 "/out:$bin\jeannot.exe" `
     "/r:$sldworks" "/r:$swconst" "/r:$wpf\UIAutomationClient.dll" "/r:$wpf\UIAutomationTypes.dll" "/r:$wpf\WindowsBase.dll" `
-    /r:System.Web.Extensions.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:Microsoft.CSharp.dll /r:Microsoft.VisualBasic.dll /r:System.Core.dll `
+    /r:System.Web.Extensions.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:Microsoft.CSharp.dll /r:Microsoft.VisualBasic.dll /r:System.Core.dll $winrt `
     "/win32icon:$root\assets\jeannot.ico" "/resource:$root\assets\jeannot.ico,jeannot.ico" "/resource:$root\assets\jeannot-64.png,jeannot-64.png" `
     $src
 if ($LASTEXITCODE -ne 0) { throw "csc failed" }

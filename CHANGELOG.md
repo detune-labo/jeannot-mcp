@@ -1,6 +1,10 @@
 # Changelog
 
 ## 0.3.0 — unreleased
+- **New tool `sw_image`:** reads the drawing to model from a picture or a PDF page, without SOLIDWORKS. Actions: `info`,
+  `view`/`crop` (a region enlarged up to 1600 px), `grid` (labelled px grid), `calibrate` (px/mm, kept per image or page) and
+  `measure` (segments in mm). PDF pages are rendered by Windows (`Windows.Data.Pdf`) in a separate `jeannot.exe` process; the
+  paper size is recognized and, until calibrated, the scale is mm on the paper. Recipe `drawing-reading` uses it.
 - **Icon:** new logo. At 16–24 px (taskbar, title bar) a redrawn version, with a solid J and short thick axes, so the axes
   can still be told apart.
 - **Tests:** `%JEANNOT_WORKSPACE%` replaces the configured workspace (the tests save in a temporary folder).

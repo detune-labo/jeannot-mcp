@@ -51,6 +51,7 @@ namespace Jeannot
                 T("sw_check", "Problems only: rebuild errors, under/over-defined sketches, DimXpert (dangling, bare, duplicated), unfolding, assembly constraints/interferences, dangling drawing annotations on every sheet.", S("unfold", "boolean", "Test every sheet-metal flat pattern", "interference", "boolean", "Run interference detection", "limit", "integer", "Interfering pairs listed (20)")),
                 T("sw_measure", "Mass, volume, bounding box, material, configurations, custom properties.", S("bodies", "boolean", "List solid bodies"), true),
                 T("sw_view", "PNG of the active document, background cropped.", S("view", "string", "iso|front|top|right|back|left|bottom|dimetric|trimetric|current|grid (4 views)", "width", "integer", "Pixels (800)", "path", "string", "Save inside the workspace", "region", "array", "Drawings: [x1,y1,x2,y2] sheet mm to zoom into (read details)"), true),
+                T("sw_image", "Read a picture or PDF page (e.g. a drawing to model): info, view/crop a region zoomed, grid with px labels, calibrate px/mm, measure. Coordinates in px of the full image.", S("action", "string", "info|view|crop|grid|calibrate|measure (default view)", "path!", "string", "PNG/JPG/BMP/GIF/TIF/PDF (workspace-relative ok)", "page", "integer", "PDF page (1)", "region", "array", "[x1,y1,x2,y2] px", "grid", "boolean", "Overlay a labelled px grid", "width", "integer", "Output px (max 1600)", "points", "array", "[[x,y],…] px: calibrate (2) / measure", "mm", "number", "calibrate: real distance of the 2 points", "px_per_mm", "number", "calibrate: set directly"), true),
                 T("sw_selection", "What the user selected in SOLIDWORKS: type, SelectByID2 string, point, face/edge geometry. Kept as $sel1…", null, true),
                 T("sw_journal", "Learn a manual action: the API calls SOLIDWORKS recorded in its journal. mark=true first, user acts, then since_mark=true.", S("mark", "boolean", "Remember the current end", "since_mark", "boolean", "Only what came after the mark", "macro", "string", "Read a recorded .swb macro instead"), true),
                 T("sw_learn", "Save a verified recipe (purpose, tested code, traps, source) to the user's knowledge base, searchable later.", S("name!", "string", "kebab-case id", "title", "string", "One-line title", "body!", "string", "Markdown")),
@@ -64,7 +65,7 @@ namespace Jeannot
         static object[] Arr(Dictionary<string, object> a, string k) { object v; return a.TryGetValue(k, out v) ? v as object[] : null; }
         static Dictionary<string, object> Obj(Dictionary<string, object> a, string k) { object v; return a.TryGetValue(k, out v) ? v as Dictionary<string, object> : null; }
 
-        static readonly HashSet<string> NoSw = new HashSet<string> { "sw_docs_search", "sw_docs_read", "sw_docs_toc", "sw_api_reflect", "sw_learn", "sw_progress" };
+        static readonly HashSet<string> NoSw = new HashSet<string> { "sw_docs_search", "sw_docs_read", "sw_docs_toc", "sw_api_reflect", "sw_learn", "sw_progress", "sw_image" };
 
         /// Every tool that drives SOLIDWORKS runs under a DialogGuard, so a modal dialog never blocks the call.
         /// The progress window sees every call; a Stop pressed by the user makes the next call return without running.
@@ -93,6 +94,11 @@ namespace Jeannot
         }
 
         static double? Num(Dictionary<string, object> a, string k) { object v; return a.TryGetValue(k, out v) && v != null ? (double?)Convert.ToDouble(v, CultureInfo.InvariantCulture) : null; }
+        static double[] Nums(object[] o)
+        {
+            if (o == null) return null;
+            return o.Select(x => System.Convert.ToDouble(x, CultureInfo.InvariantCulture)).ToArray();
+        }
         static int? IntN(Dictionary<string, object> a, string k) { var d = Num(a, k); return d.HasValue ? (int?)(int)Math.Round(d.Value) : null; }
 
         /// True when "save all" can only write inside the workspace: every open document has a path there and none is read-only.
@@ -136,6 +142,8 @@ namespace Jeannot
                     case "sw_check": return Model.Check(Bool(a, "unfold"), Bool(a, "interference"), Int(a, "limit"));
                     case "sw_measure": return Model.Measure(Bool(a, "bodies"));
                     case "sw_view": return Model.View(Str(a, "view"), Int(a, "width"), Str(a, "path"), Bool(a, "clean", true), Arr(a, "region") == null ? null : Arr(a, "region").Select(x => System.Convert.ToDouble(x, System.Globalization.CultureInfo.InvariantCulture)).ToArray());
+                    case "sw_image": return Images.Run(Str(a, "action"), Str(a, "path"), Int(a, "page", 1), Nums(Arr(a, "region")), Bool(a, "grid"), Int(a, "width"),
+                        Arr(a, "points") == null ? null : Arr(a, "points").Select(p => Nums(p as object[])).ToArray(), Num(a, "mm"), Num(a, "px_per_mm"));
                     case "sw_selection": return Model.Selection();
                     case "sw_journal": return Model.Journal(Int(a, "lines"), Bool(a, "mark"), Bool(a, "since_mark"), Bool(a, "raw"), Str(a, "macro"));
                     case "sw_learn": return Model.Learn(Str(a, "name"), Str(a, "title"), Str(a, "body"), Str(a, "tags"));

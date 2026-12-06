@@ -6,8 +6,9 @@ Turn a drawing (image or PDF) into a checked table of dimensions **before** crea
 Most modeling mistakes come from misreading the drawing, not from the API.
 
 ## Method (in this order)
-0. **Enlarge the image.** Never read a drawing at thumbnail resolution. Crop every view and enlarge it 5–7× (e.g. PIL `crop` +
-   `resize` with LANCZOS) before interpreting anything. At low resolution a recess looks like a boss and an extension line looks like an edge.
+0. **Enlarge the image.** Never read a drawing at thumbnail resolution. Find the views with `sw_image action=grid`, then crop
+   every view and enlarge it with `sw_image action=crop region=[x1,y1,x2,y2]` (PDFs too, with `page=`) before interpreting
+   anything. At low resolution a recess looks like a boss and an extension line looks like an edge.
 1. **Inventory of views.** Which are sections (hatching and a cutting line with letters), front, detail or auxiliary views,
    and the projection method (symbol in the title block). Decide which model axis each sheet direction is.
 2. **Solid and void.** In a section, hatched is material and white inside the outline is void. Follow the outer and the inner
@@ -20,8 +21,9 @@ Most modeling mistakes come from misreading the drawing, not from the API.
      the extension lines of a Ø can cross the whole part (in the example below the Ø36 was dimensioned on the flange side but
      belonged to the undercut of the hub);
    - whether it sizes a **feature** or **locates** one.
-4. **Scale by pixels.** Take a safe dimension (the bore Ø or the overall length) as px/mm reference and **measure every segment**
-   in the image. Each dimension read must match what is measured. If it does not (a 9.5 on a segment that measures 15), the
+4. **Scale by pixels.** Take a safe dimension (the bore Ø or the overall length) as px/mm reference
+   (`sw_image action=calibrate points=[[x1,y1],[x2,y2]] mm=41.2`) and **measure every segment** in the image
+   (`sw_image action=measure points=[[x,y],…]`). Each dimension read must match what is measured. If it does not (a 9.5 on a segment that measures 15), the
    assignment is wrong.
 5. **Dimension chains.** Group the lengths of one direction and check that they close: overall 41.2 − 35.5 = 5.7 of flange;
    41.2 − 25.45 = 15.75 from face A to the collar face. A chain that does not close means a wrong reading.
