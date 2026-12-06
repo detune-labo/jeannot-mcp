@@ -1,6 +1,8 @@
 # Changelog
 
 ## 0.3.0 — unreleased
+- **Icon:** new logo. At 16–24 px (taskbar, title bar) a redrawn version, with a solid J and short thick axes, so the axes
+  can still be told apart.
 - **Tests:** `%JEANNOT_WORKSPACE%` replaces the configured workspace (the tests save in a temporary folder).
 
 ## 0.2.1 — 2026-12-06

@@ -1,8 +1,9 @@
 # Builds assets\jeannot.ico and assets\jeannot-64.png from the logo image (a rounded square on a light background).
 # The rounded square is redrawn (navy fill, transparent corners) and the logo's content is clipped into it, so a
 # logo with an off-center or cut square still gives a clean icon. Run again when the logo changes:
-#   powershell -File tools\make-icon.ps1 -Logo Logo.jpg
-param([string]$Logo = (Join-Path $PSScriptRoot "..\Logo.jpg"), [string]$Out = (Join-Path $PSScriptRoot "..\assets"))
+#   powershell -File tools\make-icon.ps1 -Logo "Logo v2.jpg"
+# The logo source images stay out of the repo (.gitignore).
+param([string]$Logo = (Join-Path $PSScriptRoot "..\Logo v2.jpg"), [string]$Out = (Join-Path $PSScriptRoot "..\assets"))
 $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName System.Drawing
 
@@ -58,6 +59,36 @@ $gs = [int]([math]::Max($gx1 - $gx0, $gy1 - $gy0) / 0.70)
 $tight = Master ([int](($gx0 + $gx1) / 2 - $gs / 2)) ([int](($gy0 + $gy1) / 2 - $gs / 2)) $gs
 $src.Dispose()
 
+# 24 px and down the logo's outlined J and thin axes blur into a grey smudge: a redrawn version in the same colors
+# (solid J, origin dot, three short thick axes) reads at taskbar size. Drawn 8x larger, then reduced.
+function Arrow($g, $col, [single]$w, [single]$x0, [single]$y0, [single]$x1, [single]$y1, [single]$head) {
+    $dx = $x1 - $x0; $dy = $y1 - $y0; $len = [math]::Sqrt($dx * $dx + $dy * $dy); $ux = $dx / $len; $uy = $dy / $len
+    $bx = $x1 - $ux * $head; $by = $y1 - $uy * $head; $hw = $head * 0.62
+    $g.DrawLine((New-Object System.Drawing.Pen $col, $w), $x0, $y0, ($bx + $ux * 0.5), ($by + $uy * 0.5))
+    $pts = @((New-Object System.Drawing.PointF $x1, $y1),
+        (New-Object System.Drawing.PointF ($bx - $uy * $hw), ($by + $ux * $hw)),
+        (New-Object System.Drawing.PointF ($bx + $uy * $hw), ($by - $ux * $hw)))
+    $g.FillPolygon((New-Object System.Drawing.SolidBrush $col), $pts)
+}
+function SmallIcon([int]$n) {
+    $k = 8; $big = $n * $k; $s = [single]$big      # PowerShell names ignore case: no $N next to $n
+    $bm = New-Object System.Drawing.Bitmap $big, $big, ([System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
+    $g = [System.Drawing.Graphics]::FromImage($bm); $g.SmoothingMode = "AntiAlias"
+    $g.FillPath((New-Object System.Drawing.SolidBrush $fill), (RoundRect 0 0 $s ($s * 0.235)))
+    $jw = [math]::Max(1.7 * $k, $s * 0.13)
+    $wp = New-Object System.Drawing.Pen ([System.Drawing.Color]::White), $jw
+    $ox = 0.29; $oy = 0.58; $sx = 0.76; $cx = ($ox + $sx) / 2; $rr = ($sx - $ox) / 2; $top = 0.14
+    $g.DrawLine($wp, ($s * 0.46), ($s * $top + $jw / 2), ($s * $sx + $jw / 2), ($s * $top + $jw / 2))     # J: bar, stem, hook
+    $g.DrawLine($wp, ($s * $sx), ($s * $top), ($s * $sx), ($s * $oy))
+    $g.DrawArc($wp, ($s * ($cx - $rr)), ($s * ($oy - $rr)), ($s * 2 * $rr), ($s * 2 * $rr), 0, 180)
+    $aw = [math]::Max(1.3 * $k, $s * 0.08); $hd = [math]::Max(3.0 * $k, $s * 0.15); $X0 = $s * $ox; $Y0 = $s * $oy
+    Arrow $g ([System.Drawing.Color]::FromArgb(56, 156, 232)) $aw $X0 $Y0 ($s * 0.50) ($s * 0.39) ($hd * 0.9)   # Z
+    Arrow $g ([System.Drawing.Color]::FromArgb(84, 196, 104)) $aw $X0 $Y0 $X0 ($s * 0.19) $hd                 # Y
+    Arrow $g ([System.Drawing.Color]::FromArgb(236, 72, 62)) $aw $X0 $Y0 ($s * 0.60) $Y0 $hd                  # X
+    $d = $jw * 1.05; $g.FillEllipse([System.Drawing.Brushes]::White, ($X0 - $d / 2), ($Y0 - $d / 2), $d, $d)
+    $g.Dispose(); return $bm
+}
+
 function Scaled($master, [int]$n) {
     $bm = New-Object System.Drawing.Bitmap $n, $n, ([System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
     $gg = [System.Drawing.Graphics]::FromImage($bm)
@@ -80,7 +111,8 @@ New-Item -ItemType Directory -Force $Out | Out-Null
 $sizes = 16, 20, 24, 32, 40, 48, 64, 256
 $frames = @()
 foreach ($n in $sizes) {
-    $bm = Scaled $(if ($n -le 48) { $tight } else { $big }) $n
+    if ($n -le 24) { $sm = SmallIcon $n; $bm = Scaled $sm $n; $sm.Dispose() }
+    else { $bm = Scaled $(if ($n -le 48) { $tight } else { $big }) $n }
     if ($n -ge 256) { $ms = New-Object System.IO.MemoryStream; $bm.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png); $data = [byte[]]$ms.ToArray() }
     else { $data = [byte[]](DibBytes $bm) }
     $bm.Dispose(); $frames += , @($n, $data)   # $data stays a byte[] (cast above)
@@ -95,6 +127,8 @@ foreach ($f in $frames) {
 }
 foreach ($f in $frames) { $w.Write([byte[]]$f[1], 0, $f[1].Length) }
 $w.Flush(); [System.IO.File]::WriteAllBytes((Join-Path $Out "jeannot.ico"), $ms.ToArray())
-$bm = Scaled $tight 64; $bm.Save((Join-Path $Out "jeannot-64.png"), [System.Drawing.Imaging.ImageFormat]::Png); $bm.Dispose()   # title bar
+# title bar: shown at 16-24 px, so the drawn version (reduced by the window with bicubic interpolation)
+$sm = SmallIcon 64; $bm = Scaled $sm 64; $sm.Dispose()
+$bm.Save((Join-Path $Out "jeannot-64.png"), [System.Drawing.Imaging.ImageFormat]::Png); $bm.Dispose()
 $big.Dispose(); $tight.Dispose()
 Write-Host "wrote $(Join-Path $Out 'jeannot.ico') ($([int]($ms.Length / 1024)) KB, $($sizes -join ', ') px) and jeannot-64.png"

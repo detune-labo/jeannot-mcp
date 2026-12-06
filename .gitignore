@@ -6,4 +6,4 @@ jeannot.config.json
 *.tmp
 bin-dev/
 dist/
-Logo.jpg
+Logo*.jpg
