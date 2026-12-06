@@ -95,6 +95,36 @@ $o = Count '[{"face":"cylinder","diameter":21}]'
 Check "nothing matches: says so" ($o -match "no faces of type cylinder, .21mm found") $o
 Tool "sw_file" '{"action":"close"}' | Out-Null
 
+"== sw_dimxpert (a turned disc, diameter 60 x 10 with a bore of 20, saved in a temporary workspace)"
+$ws = Join-Path ([IO.Path]::GetTempPath()) ("jeannot-dx-test-" + $PID)
+New-Item -ItemType Directory -Force $ws | Out-Null
+$env:JEANNOT_WORKSPACE = $ws
+Tool "sw_file" '{"action":"new","kind":"part","units":"mm"}' | Out-Null
+Tool "sw_sketch" '{"entities":[{"id":"o","circle":[0,0,30]},{"id":"i","circle":[0,0,10]}],"relations":[["coincident","o.center","origin"]],"dims":[{"of":["o"],"value":60},{"of":["i"],"value":20}],"name":"Disc"}' | Out-Null
+Tool "sw_call" '{"target":"doc/FeatureManager","method":"FeatureExtrusion3","select":[{"name":"Disc"}],"args":{"Sd":true,"T1":"swEndCondBlind","D1":"10mm","Merge":true,"UseFeatScope":true,"UseAutoSelect":true}}' | Out-Null
+$o = Tool "sw_file" '{"action":"save","path":"disc.SLDPRT"}'
+Check "saved in the temporary workspace" ($o -match [regex]::Escape($ws)) $o
+$o = Tool "sw_dimxpert" '{"action":"defaults","flatness":0.02,"perpendicularity":0.05,"runout":0.04}'
+Check "defaults" ($o -match "flatness = 0.02" -and $o -match "runout = 0.04") $o
+$o = Tool "sw_dimxpert" '{"action":"datum","label":"A","select":[{"face":"plane","largest":true}]}'
+Check "datum A on a plane" ($o -match "datum A created" -and $o -match "no DimXpert problems") $o
+$o = Tool "sw_dimxpert" '{"action":"scheme","type":"turned","select":[{"face":"plane","largest":true},{"face":"cylinder","diameter":20}]}'
+Check "turned scheme" ($o -match "annotation\(s\) created" -and $o -match "no DimXpert problems") $o
+$o = Tool "sw_dimxpert" '{"action":"scheme","type":"turned","select":[{"face":"plane","largest":true},{"face":"cylinder","diameter":20}]}'
+Check "a second scheme is refused" ($LASTEXITCODE -ne 0 -and $o -match "duplicates") $o
+$o = Tool "sw_dimxpert" '{"action":"size","dims":[{"nominal":60,"limits":[59.9,60]},{"nominal":20,"limits":[20,20.13]}]}'
+Check "limits on the diameters" ($o -match "60/59.9" -and $o -match "20.13/20") $o
+Tool "sw_file" '{"action":"save"}' | Out-Null
+Tool "sw_file" '{"action":"close"}' | Out-Null
+Tool "sw_file" '{"action":"open","path":"disc.SLDPRT"}' | Out-Null
+$o = Tool "sw_dimxpert" '{"action":"list"}'
+Check "after reopening: datums, frames with defaults, limits, nothing dangling" ($o -match "datum A" -and $o -match "datum B" -and $o -match "GTOL-FLAT> 0.02" -and $o -match "GTOL-SRUN> 0.04 A B" -and $o -match "60 limits 60/59.9" -and $o -notmatch "DANGLING" -and $o -match "no DimXpert problems") $o
+$o = Tool "sw_dimxpert" '{"action":"clean"}'
+Check "clean deletes and saves" ($o -match "deleted \d+ annotation" -and $o -match "saved ") $o
+Tool "sw_file" '{"action":"close"}' | Out-Null
+Remove-Item Env:\JEANNOT_WORKSPACE
+Remove-Item $ws -Recurse -Force -ErrorAction SilentlyContinue
+
 "== over-defined sketch"
 Tool "sw_file" '{"action":"new","kind":"part","units":"mm"}' | Out-Null
 $o = Tool "sw_sketch" '{"entities":[{"id":"l","line":[0,0,50,0]},{"id":"m","line":[0,10,50,10]}],"relations":[["horizontal","l"],["horizontal","m"],["perpendicular","l","m"]]}'

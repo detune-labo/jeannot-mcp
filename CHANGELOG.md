@@ -1,6 +1,11 @@
 # Changelog
 
 ## 0.3.0 — unreleased
+- **New tool `sw_dimxpert`:** DimXpert on the target part in the order that survives a reopen: `clean` (and save),
+  `defaults` (frame and dimension values before the scheme), `datum`, `scheme` (turned/prismatic, geometric/plus-minus,
+  without counterbores and compound holes by default; a second scheme is refused), `size`/`location` (limits, bilateral or
+  symmetric tolerances by nominal or name; new size or distance dimensions), `list`. Every action ends with the DimXpert
+  check. Frames the API leaves dangling are not offered.
 - **Selection by shape** in every `select` list: `{"face":"plane","normal":"+Z","offset":"35.5mm"}`,
   `{"face":"cylinder","diameter":"20mm","axis":"Y"}`, `{"edge":"circle","diameter":8,"all":true}`… with `near`, `largest`,
   `smallest`, `nth` or `all` when several match (otherwise the call lists them). Works in assemblies with

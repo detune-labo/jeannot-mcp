@@ -80,6 +80,27 @@ PDF: `page=N` (from 1). Pages are rendered by Windows at 3000 px wide; coordinat
 scale is **mm on the paper** (the paper size is recognized: A4, A3…), so multiply by the drawing scale, or calibrate on a dimension.
 `action=info` gives the size, the pages and the scale in use.
 
+## 1d. DimXpert on a part: `sw_dimxpert`
+The order matters (recipe/dimxpert-gtol-api-limits); each action ends with the DimXpert check (dangling, duplicated, bare):
+1. `action=clean`: deletes every DimXpert annotation and feature, and saves the part (a part never saved inside the workspace
+   must be saved before the next step).
+2. `action=defaults flatness=0.02 perpendicularity=0.08 position=0.1 runout=0.14 distance=0.1 diameter=0.1` (document
+   units): the values the scheme gives its frames and dimensions. Frames are **born** with these values: by API they cannot
+   be edited afterwards without dangling.
+3. `action=datum label=A select=[{"face":"plane","normal":"-Z","largest":true}]`, then B, C… on planes or features of size.
+   Datums the scheme needs are also created by it on the selected faces.
+4. `action=scheme type=turned|prismatic tolerance=geometric|plusminus pattern=polar|linear select=[primary, secondary…]`:
+   on turned parts the primary is a plane and the secondary a cylinder. Counterbores, countersinks and compound holes are
+   left out (`compound:true` keeps them); add their sizes with step 5. A second scheme is refused (it duplicates features):
+   `clean` first.
+5. `action=size dims=[{"nominal":44.525,"limits":[44.45,44.6]},{"name":"Diámetro3@","dev":[-0.268,-0.032],"style":"bilateral"}]`:
+   tolerances on the scheme's dimensions (`style` limit by default; decimals from the numbers given). With `select` it first
+   adds a size dimension to that feature; `action=location select=[plane, plane]` adds a distance between two parallel planes.
+6. `action=list`: every annotation with its feature, value, limits or frame, and DANGLING marks.
+
+Frames with other values or datums than the scheme's (e.g. position Ø0.14Ⓜ A CⓂ when the scheme made another) go on the
+drawing: `sw_dimxpert` refuses `gtol` with that explanation.
+
 ## 2. Conventions
 - **Units:** the API uses meters and radians. Every tool argument also accepts `"20mm"`, `"1.5in"`, `"30deg"`.
   `sw_sketch` takes bare numbers in the document units (or `units=mm|in`).
@@ -137,8 +158,9 @@ scale is **mm on the paper** (the paper size is recognized: A4, A3…), so multi
   `r.bottom` (0), `r.right` (1), `r.top` (2), `r.left` (3). `horizontal`/`vertical` between two points become the
   points relation. A relation SOLIDWORKS refuses (wrong entities, already implied) is reported as a `warning:` line. Dimensions
   without `at` are placed outside the rectangle or off the measured line. `close:false` keeps the sketch open for the next call.
-- DimXpert: see recipe/dimxpert-gtol-api-limits, recipe/dimxpert-scheme-to-drawing and recipe/dimxpert-mmc-dangling before
-  editing frames; `sw_check` reports annotations without a feature, dangling frames, bare and duplicated DimXpert features.
+- DimXpert: use `sw_dimxpert` (section 1d). Before editing frames by API read recipe/dimxpert-gtol-api-limits,
+  recipe/dimxpert-scheme-to-drawing and recipe/dimxpert-mmc-dangling; `sw_check` reports annotations without a feature,
+  dangling frames, bare and duplicated DimXpert features.
 - Localized SOLIDWORKS: feature, plane, view and material names are translated. See guide/localized-ui.
 - Modal dialogs ("all documents must be saved", warnings, confirmations) block an API call until someone answers. Every
   tool that drives SOLIDWORKS runs under a dialog guard: a dialog still open after 3 s is answered and reported as a

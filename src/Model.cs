@@ -710,7 +710,7 @@ namespace Jeannot
             return Result.Text(sb.Length == 0 ? "OK: no problems found" + (dxInfo == null ? "" : " (" + dxInfo + ")") : sb.ToString().TrimEnd() + (dxInfo == null ? "" : "\n" + dxInfo));
         }
 
-        static string CfgName(ModelDoc2 doc)
+        internal static string CfgName(ModelDoc2 doc)
         {
             var c = doc.GetActiveConfiguration() as Configuration;   // drawings have none
             return c == null ? null : c.Name;
@@ -719,7 +719,7 @@ namespace Jeannot
         /// DimXpert problems that the FeatureManager does not show: annotations that lost their feature or dangle,
         /// features that carry nothing, and features defined twice on the same faces (a repeated auto scheme).
         /// Late-bound (swdimxpert interop is not referenced by the build). Returns a summary, or null without DimXpert.
-        static string CheckDimXpert(ModelDoc2 doc, StringBuilder sb)
+        internal static string CheckDimXpert(ModelDoc2 doc, StringBuilder sb)
         {
             try
             {
@@ -1132,7 +1132,7 @@ namespace Jeannot
         }
 
         /// Native extensions save the document; anything else (.step .pdf .dxf .stl .igs .x_t .3mf .jpg…) exports a copy.
-        static Result Save(string path, bool copy)
+        internal static Result Save(string path, bool copy)
         {
             var doc = Conn.Doc;
             if (string.IsNullOrEmpty(path))
