@@ -320,7 +320,28 @@ namespace Jeannot
                 if (g != null) add(g, pid.Split('.')[1], pid);
             }
             foreach (var kg in KnownGuids) if (ClassName(kg[0]) != null) add(kg[0], kg[1], null);
+            // Built-in add-ins of the program (Routing, Utilities, FeatureWorks...) are registered under Applications,
+            // next to the file translators, which are not add-ins.
+            using (var k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SOFTWARE\SolidWorks\Applications"))
+                if (k != null) foreach (var name in k.GetSubKeyNames())
+                {
+                    if (TranslatorKey(name)) continue;
+                    using (var s = k.OpenSubKey(name))
+                    {
+                        var g = s == null ? null : s.GetValue("CLSID") as string;
+                        if (!string.IsNullOrEmpty(g)) add(g, name, null);
+                    }
+                }
             return list.Where(x => x.Path != null).OrderBy(x => x.Title).ToList();
+        }
+
+        /// Applications entries that are import/export translators (SldTrans, SldUg, DXF3D, Inventor, Pro/E...), not add-ins.
+        static bool TranslatorKey(string name)
+        {
+            string n = name.ToUpperInvariant();
+            foreach (var t in new[] { "SLDTRANS", "SLDUG", "DXF3D", "HCG", "HSF", "INVENTOR", "JPEG", "MDT", "PRO/E", "SOLIDWORKS SE" })
+                if (n.Contains(t)) return true;
+            return false;
         }
 
         static string GuidOfProgId(string progId)

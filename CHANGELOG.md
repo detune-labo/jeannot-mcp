@@ -35,6 +35,8 @@
 - **Icon:** new logo. At 16–24 px (taskbar, title bar) a redrawn version, with a solid J and short thick axes, so the axes
   can still be told apart.
 - **Tests:** `%JEANNOT_WORKSPACE%` replaces the configured workspace (the tests save in a temporary folder).
+- **`sw_addin` lists the built-in add-ins registered under `HKLM\SOFTWARE\SolidWorks\Applications`:** SOLIDWORKS Routing
+  and SOLIDWORKS Utilities were missing, so Routing was reported as not installed. File translators listed there are skipped.
 
 ## 0.2.1 — 2026-12-06
 Fixes and checks found while testing on SOLIDWORKS 2026 (Spanish UI), and a redesigned progress window.

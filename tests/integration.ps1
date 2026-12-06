@@ -234,6 +234,13 @@ Tool "sw_file" '{"action":"close"}' | Out-Null
 $o = Tool "sw_run" '{"code":"int r=swApp.SendMsgToUser2(\"jeannot test dialog\", (int)swMessageBoxIcon_e.swMbWarning, (int)swMessageBoxBtn_e.swMbOkCancel); P(\"answer \"+(swMessageBoxResult_e)r);"}'
 Check "dialog cancelled, call returned" ($o -match "answer swMbHitCancel" -and $o -match "pressed") $o
 
+"== add-in catalogue"
+# Built-in add-ins registered under HKLM\SOFTWARE\SolidWorks\Applications (Routing, Utilities) must be listed; translators must not.
+$o = (& $exe --tool sw_addin) -join "`n"
+$apps = Get-ChildItem 'HKLM:\SOFTWARE\SolidWorks\Applications' -ErrorAction SilentlyContinue | ForEach-Object { $_.PSChildName }
+if ($apps -contains "SOLIDWORKS Routing") { Check "Routing listed" ($o -match "SOLIDWORKS Routing") $o }
+Check "translators not listed as add-ins" (-not ($o -match "SldTrans|SOLIDWORKS DXF3D|SOLIDWORKS Inventor")) $o
+
 "== simulation (skipped without a Simulation license)"
 if ((& $exe --tool sw_addin) -match "Simulation") {
     Tool "sw_file" '{"action":"new","kind":"part","units":"mm"}' | Out-Null
