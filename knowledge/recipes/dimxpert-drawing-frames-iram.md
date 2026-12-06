@@ -28,6 +28,9 @@ See also recipe/dimxpert-gtol-api-limits (what survives a reopen).
   `SelectByID2("", "DIMENSION", x, y, 0, …)` with a point ON a dimension line instead. The lines come from
   `DisplayDimension.GetDisplayData()` → `GetLineAtIndex3(i)`: `[?,?,?,?, x1,y1,z1, x2,y2,z2]` in sheet meters. Diameter
   dimensions with the arrows outside have no line between the arrows: pick a point on the outer stubs.
+  Diameters stacked side by side in a section share arrow stubs: the shortest line of the Ø31,7 picked the Ø35,75.
+  Picking at the dimension text (`Annotation.GetPosition()`) selected the right one. Always compare the selected
+  dimension's value with the one you meant before `InsertGtol`.
 - An imported datum tag on a diameter dimension **flips side at each rebuild**. Delete it in the drawing (the model datum
   stays) and insert `doc.InsertDatumTag2()` with the dimension selected at a line point, then `SetLabel("B")`.
 - Bolt circle: select two opposite hole edges, `AddDimension2`, prefix `<MOD-DIAM>`, `Tolerance.Type = swTolBASIC`.

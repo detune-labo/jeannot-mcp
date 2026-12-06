@@ -1060,7 +1060,12 @@ namespace Jeannot
                 case "open": return Open(app, Config.Resolve(path), readOnly);
                 case "save": return Save(path, copy);
                 case "close":
-                    if (all) { app.CloseAllDocuments(true); return Result.Text("closed all documents (unsaved changes discarded)"); }
+                    if (all)
+                    {
+                        var dirty = ((object[])app.GetDocuments() ?? new object[0]).Cast<ModelDoc2>().Where(x => x.GetSaveFlag()).Select(x => x.GetTitle()).ToList();
+                        app.CloseAllDocuments(true);
+                        return Result.Text("closed all documents" + (dirty.Count == 0 ? " (none had unsaved changes)" : "; unsaved changes discarded in: " + string.Join(", ", dirty)));
+                    }
                     var doc = Conn.Doc; var t = doc.GetTitle(); app.CloseDoc(t);
                     return Result.Text("closed without saving: " + t);
                 case "activate": return Activate(app, path);
@@ -1088,6 +1093,9 @@ namespace Jeannot
                 var opened = app.OpenDoc6(doc.GetPathName(), doc.GetType(), (int)swOpenDocOptions_e.swOpenDocOptions_Silent, "", ref oe, ref ow);
                 if (opened != null) { doc = opened; note = " (it was loaded only as a reference: opened in its own window)"; }
             }
+            if (doc.IsOpenedReadOnly()) note += " [read-only]";
+            else if (docs.Any(x => x.IsOpenedReadOnly()))
+                note += " | writable, although an open document is read-only (a reference of a read-only assembly is not): do not save it unless intended";
             int e = 0;
             app.ActivateDoc3(doc.GetTitle(), false, (int)swRebuildOnActivation_e.swDontRebuildActiveDoc, ref e);
             Conn.SetCurrent(doc);

@@ -89,6 +89,8 @@ $o = Call "sw_docs_search" '{"query":"extrude","n":1}'
 Check "next call refused with STOPPED" ($o -match "^STOPPED") $o
 $o = Call "sw_docs_search" '{"query":"extrude","n":1}'
 Check "the call after that runs" ($o -notmatch "STOPPED") $o
+$o = Call "sw_progress" '{"step":3,"text":"resumed"}'
+Check "a step after Stop resumes the same task" ($o -match "step 3/4" -and $o -match "resumed" -and $o -notmatch "done") $o
 
 "== teach (agent asks, user presses Done)"
 Write-Call "sw_progress" '{"teach":"test: press Done","teach_wait_s":30}'

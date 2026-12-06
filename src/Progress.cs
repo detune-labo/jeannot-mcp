@@ -156,6 +156,12 @@ namespace Jeannot
                     TaskLog.Begin(newTask, now);
                 }
                 if (task == null) { task = L("Trabajando en SOLIDWORKS", "Working in SOLIDWORKS"); taskStart = now; stepStart = now; done = false; TaskLog.Begin(task, now); }
+                else if (stopped && newTask == null && !finish && (newStep.HasValue || newText != null))
+                {
+                    // The user stopped the task and then asked the agent to go on: resume the same task (its log and timing continue).
+                    done = false; stopped = false; dismissed = false; reportPath = null; stepStart = now;
+                    TaskLog.Event("note", L("Reanudada a pedido del usuario después de Detener.", "Resumed at the user's request after Stop."), null, now);
+                }
                 if (newTotal.HasValue) total = Math.Max(0, newTotal.Value);
                 if (eta.HasValue) etaHint = Math.Max(0, eta.Value);
                 if (newStep.HasValue && newStep.Value != step)
@@ -279,14 +285,15 @@ namespace Jeannot
             return L("transcurrido ", "elapsed ") + Clock(elapsed) + L(" · quedan ", " · ") + Dur(left) + L("", " left");
         }
 
-        /// Measured average per step, blended with the agent's estimate until three steps have been timed.
+        /// Measured average per step, blended with the agent's estimate. The first steps are often short (reading, setup), so the
+        /// estimate keeps weight until half the steps (at least three) have been timed; without an estimate the measure is used alone.
         static double PerStep()
         {
             double hint = etaHint > 0 && total > 0 ? etaHint / total : 0;
             if (stepSeconds.Count == 0) return hint;
             double measured = stepSeconds.Average();
             if (hint <= 0) return measured;
-            double w = Math.Min(1.0, stepSeconds.Count / 3.0);
+            double w = Math.Min(1.0, stepSeconds.Count / Math.Max(3.0, total / 2.0));
             return w * measured + (1 - w) * hint;
         }
 

@@ -49,6 +49,7 @@ answered dialogs, demonstrations and recipes learned. `done` returns the report 
 
 **Stop.** If a call answers `STOPPED: …`, the user pressed Stop: that call did not run. Do not retry; tell the user what is done
 and what is left, and ask how to continue. Stop is only read between calls, so a running SOLIDWORKS operation is never cut.
+If the user says to go on, call `sw_progress` with the next `step` (no `task`): the same task resumes, with its log and timing.
 
 **Teach.** `sw_progress {"teach":"Make the counterbore hole on the top face"}` marks the journal, shows the request with a
 note box and Done / I can't buttons, and **waits** (default 600 s, `teach_wait_s`) until the user answers. It returns the API

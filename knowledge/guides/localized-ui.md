@@ -16,9 +16,11 @@ name works on the machine where it was written and fails, often silently, on ano
 - `SelectByID2` strings need the translated name and type suffix: prefer `Entity.Select4` on an object found by geometry.
 
 ## Materials
-Material names in the libraries are translated too ("Acero SAE 1020" in a Spanish install may not exist under its English
-name). `PartDoc.SetMaterialPropertyName2(config, database, name)` with a name that is not in the database **does nothing and
-reports nothing**. Always read it back with `GetMaterialPropertyName2` (or `sw_measure`) and see recipe/material-properties.
+The material database keeps its English names in every UI language: `SetMaterialPropertyName2(config, "SOLIDWORKS Materials",
+"AISI 1020")` works in a Spanish install, and the part then shows the localized name. What fails is a name that is not in the
+database (a trade name such as "Acero SAE 1020", or a translated name typed by hand): the call **does nothing and reports
+nothing**. Always read it back with `GetMaterialPropertyName2` (or `sw_measure`), and put the name the drawing must show in a
+custom property (see recipe/material-properties).
 
 ## Numbers and text
 - Decimal comma in strings parsed by SOLIDWORKS: `Gtol.SetFrameValues2` with "0,05" on a DimXpert frame makes it dangle; use

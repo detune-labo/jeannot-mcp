@@ -27,6 +27,10 @@ dwgDoc.Extension.SaveAs(path + ".PDF", 0, (int)(swSaveAsOptions_e.swSaveAsOption
   (guide/drafting-standards: each feature dimensioned once, in the view where it is clearest).
 - Place the BOM away from the views (anchor to the sheet corner) and check with `sw_view view=current`.
 - `sw_check` on a drawing reports dangling annotations.
+- `SetupSheet5(..., scale1, scale2, ...)` did not change the sheet scale (the title block kept 1:2 while the views were 1:1):
+  call `Sheet.SetScale(1, 1, true, false)` afterwards and read it back with `Sheet.GetProperties2()`.
+- `View.ImportAnnotations(...)` right after creating the views imports nothing (0 annotations, no error). Rebuild
+  (`EditRebuild3`), select the view and import again: then the DimXpert sizes, datums and frames come in.
 
 ## Sources
 - Installed API help: IDrawingDoc::Create1stAngleViews2, CreateDrawViewFromModelView3, InsertModelAnnotations3, AutoBalloon5,
