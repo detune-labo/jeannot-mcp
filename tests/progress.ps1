@@ -1,7 +1,17 @@
 # Progress window test (no SOLIDWORKS needed; shows the window for a few seconds and presses its buttons via UI Automation).
 #   powershell -ExecutionPolicy Bypass -File tests\progress.ps1
 param([string]$Exe = (Join-Path $PSScriptRoot "..\bin\jeannot.exe"))
-Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms
+Add-Type @"
+using System; using System.Runtime.InteropServices;
+public static class JW {
+  [DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr h, int i);
+  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, int m, IntPtr w, IntPtr l);
+  [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; } }
+"@
 $psi = New-Object System.Diagnostics.ProcessStartInfo $Exe
 $psi.UseShellExecute = $false; $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
 $psi.StandardOutputEncoding = [Text.Encoding]::UTF8
@@ -31,6 +41,22 @@ function Press($index) {
     return $false
 }
 
+# The window's handle, waiting until it exists (it is created on its own thread).
+function Get-Hwnd {
+    $cond = New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::ProcessIdProperty), $p.Id
+    for ($t = 0; $t -lt 50; $t++) {
+        $win = [Windows.Automation.AutomationElement]::RootElement.FindFirst([Windows.Automation.TreeScope]::Children, $cond)
+        if ($win -and $win.Current.NativeWindowHandle -ne 0) { return [IntPtr]$win.Current.NativeWindowHandle }
+        Start-Sleep -Milliseconds 200
+    }
+    return [IntPtr]::Zero
+}
+function On-Screen($h) {
+    $r = New-Object JW+RECT; [JW]::GetWindowRect($h, [ref]$r) | Out-Null
+    $v = [Windows.Forms.SystemInformation]::VirtualScreen
+    return ($r.L -ge $v.Left -and $r.T -ge $v.Top -and $r.R -le $v.Right -and $r.B -le $v.Bottom)
+}
+
 $p.StandardInput.WriteLine('{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}')
 $p.StandardOutput.ReadLine() | Out-Null
 
@@ -39,6 +65,22 @@ $o = Call "sw_progress" '{"task":"jeannot test","total":4,"eta_s":40}'
 $o = Call "sw_progress" '{"step":2,"text":"second step"}'
 Check "step reported" ($o -match "step 2/4" -and $o -match "second step") $o
 Start-Sleep -Seconds 2
+
+"== window: taskbar button, on top, minimize / restore"
+$h = Get-Hwnd
+Check "window exists" ($h -ne [IntPtr]::Zero) ""
+$ex = [JW]::GetWindowLong($h, -20)
+Check "taskbar button (WS_EX_APPWINDOW, not a tool window)" (($ex -band 0x40000) -ne 0 -and ($ex -band 0x80) -eq 0) ("exstyle 0x{0:X}" -f $ex)
+Check "always on top (WS_EX_TOPMOST)" (($ex -band 0x8) -ne 0) ("exstyle 0x{0:X}" -f $ex)
+[JW]::PostMessage($h, 0x112, [IntPtr]0xF020, [IntPtr]::Zero) | Out-Null     # SC_MINIMIZE, as the taskbar button does
+Start-Sleep -Milliseconds 800
+Check "minimizes" ([JW]::IsIconic($h)) ""
+$o = Call "sw_progress" '{"step":3,"text":"third step"}'
+Start-Sleep -Milliseconds 1500
+Check "stays minimized while the task advances" ([JW]::IsIconic($h)) ""
+[JW]::PostMessage($h, 0x112, [IntPtr]0xF120, [IntPtr]::Zero) | Out-Null     # SC_RESTORE
+Start-Sleep -Milliseconds 800
+Check "restores on screen" ((-not [JW]::IsIconic($h)) -and (On-Screen $h)) ""
 
 "== stop"
 Check "Stop button pressed" (Press 0) ""
@@ -66,6 +108,15 @@ Start-Sleep -Milliseconds 500
 $o = Call "sw_docs_search" '{"query":"extrude","n":1}'
 Check "next call carries the [teach] block" ($o -match "\[teach\]") $o
 $o = Call "sw_progress" '{"done":true}'
+Check "done returns the task report" ($o -match "Report for the user: (.+\.html)" -and (Test-Path $Matches[1])) $o
+
+"== finished: waits for OK"
+Start-Sleep -Seconds 2
+$h = Get-Hwnd
+Check "still shown after the task ends" ([JW]::IsWindowVisible($h)) ""
+Check "OK button pressed" (Press 0) ""
+Start-Sleep -Milliseconds 800
+Check "OK hides it" (-not [JW]::IsWindowVisible($h)) ""
 
 $p.StandardInput.Close(); $p.WaitForExit(5000) | Out-Null
 if ($fail) { "$fail failure(s)"; exit 1 } else { "all passed" }
