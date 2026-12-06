@@ -24,6 +24,9 @@ Fixes and checks found while testing on SOLIDWORKS 2026 (Spanish UI), and a rede
 - **Progress window:** taskbar button with the progress, always on top without taking the focus, minimize/restore, dark
   compact design, sharp at any scaling. No tray icon. It waits for OK at the end and links to an HTML task report
   (`%LOCALAPPDATA%\jeannot\reports\`). `--progress-demo` shows it with sample data.
+  A step after Stop resumes the same task; the time left keeps the agent's estimate until half the steps are timed.
+- **Files:** `close all` names the documents whose changes were discarded; `activate` says `[read-only]` and warns when
+  a reference of a read-only assembly is writable.
 ## 0.2.0 — 2026-12-04
 - Progress window (`sw_progress`): small always-on-top corner window that never takes the focus, with the task, current step,
   progress bar and time left (measured step times blended with the agent's estimate). Shows the running tool and dialog-guard
