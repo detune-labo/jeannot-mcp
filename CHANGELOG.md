@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.2.1 — unreleased
+Fixes and checks found while testing on SOLIDWORKS 2026 (Spanish UI), and a redesigned progress window.
+- **Add-ins:** `sw_addin` now finds add-ins registered only by CLSID with a path relative to the install folder (Toolbox Library
+  and Utilities were reported missing). States `[on]` / `[dll]` / `[off]`; load and unload are verified and explained (missing
+  DLL, license); `startup:true|false` loads an add-in at every SOLIDWORKS start.
+- **Target document:** `sw_file new|open|activate` set the document the tools act on. `activate` also works for parts loaded
+  only as assembly references (it opens them in a window). `sw_run` names the document it ran on; `sw_status` marks the target
+  and lists hidden documents.
+- **Scripts:** full-class `sw_run` files get the `Jeannot` and interop usings (the `Sw` helpers were out of scope); error lines stay right.
+- **Sketches:** rectangle sides in a fixed order and by name (`r.bottom|right|top|left`); horizontal/vertical between points;
+  a relation SOLIDWORKS refuses is reported; default dimension spots no longer overlap; `close:false` keeps the sketch open
+  (it was closed by the rebuild).
+- **Checks:** `sw_check` reports DimXpert annotations without a feature, dangling model annotations, bare and duplicated
+  DimXpert features; dangling annotations on every drawing sheet; interferences grouped by pair, largest first (`limit`).
+  `sw_measure` and `sw_tree` work on drawings.
+- **Saving:** drawing PDFs contain every sheet; a failed save says why (file open elsewhere, read-only, path too long, extension).
+- **Status:** documentation index progress and time left (and a restart after a stale lock), knowledge counts, config source.
+- **Knowledge:** a learned recipe with the id of a shipped one now replaces it (it was never read). New recipes:
+  drawing-reading, assembly-section-hatch, dimxpert-scheme-entity-select, dimxpert-gtol-api-limits,
+  dimxpert-drawing-frames-iram, toolbox-parts-from-master, iram-title-block. New guides: localized-ui, tolanalyst.
+  The example config is valid JSON again (tested).
+- **Progress window:** taskbar button with the progress, always on top without taking the focus, minimize/restore, dark
+  compact design, sharp at any scaling. No tray icon. It waits for OK at the end and links to an HTML task report
+  (`%LOCALAPPDATA%\jeannot\reports\`). `--progress-demo` shows it with sample data.
 ## 0.2.0 — 2026-12-04
 - Progress window (`sw_progress`): small always-on-top corner window that never takes the focus, with the task, current step,
   progress bar and time left (measured step times blended with the agent's estimate). Shows the running tool and dialog-guard

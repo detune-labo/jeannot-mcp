@@ -17,13 +17,18 @@ Jeannot does not hard-code operations. It gives four universal mechanisms: **rea
    - `sw_call` for any other method (`target=doc/FeatureManager method=FeatureExtrusion3 args={...}`); missing arguments default to
      0/false/"" and are listed, so pass only what matters,
    - `sw_run` (C# 5) for loops, geometry math or many calls at once.
-5. **Verify:** `sw_check` (errors, under/over-defined sketches, unfolding, interferences, dangling annotations), `sw_view`
+5. **Verify:** `sw_check` (errors, under/over-defined sketches, DimXpert problems, unfolding, interferences grouped by pair of
+   components, dangling annotations on every drawing sheet), `sw_view`
    (`view=grid` = iso + front + top + right in one image), `sw_measure` (mass, box), `sw_inspect` (live values of any object).
 6. **Learn:** once it works, `sw_learn` a recipe: purpose, the tested call/code, traps, and the doc ids you used.
    Next time `sw_docs_search scope=recipe` finds it first.
 
-Add-ins (Simulation, Flow, Routing, CAM, Costing, Design Checker…) are often installed but **off**, and their API returns nothing until loaded:
-`sw_addin` lists them, `sw_addin load=...` turns one on. Never conclude "not installed" before checking `sw_addin`.
+Add-ins (Simulation, Flow, Routing, CAM, Costing, Toolbox, TolAnalyst, Design Checker…) are often installed but **off**, and their API
+returns nothing until loaded: `sw_addin` lists them, `sw_addin load=...` turns one on and says what happened. Never conclude
+"not installed" before checking `sw_addin`. States: `[on]` = loaded, SOLIDWORKS returns its add-in object; `[dll]` = its DLL is in
+memory but there is no object (loaded without an API, or unloaded during this session); `[off]`. "(starts with SOLIDWORKS)" marks
+the ones loaded at every start; `startup:true|false` changes that (per user, HKCU). In scripts `Sw.AddIn(swApp, "<title>")`
+returns the add-in object, if it has one.
 
 If no API is found: `sw_journal mark=true`, ask the user to do it once in SOLIDWORKS, then `sw_journal since_mark=true` shows the
 API calls SOLIDWORKS recorded. A recorded macro saved as `.swb` can be read with `sw_journal macro=path`. `sw_command` opens any UI
@@ -36,6 +41,11 @@ The user sees a small window in the corner of the screen. For any job of more th
 - each step: `sw_progress {"step":4,"text":"Gussets and end caps"}` (text in the user's language, one short line);
 - end: `sw_progress {"done":true}`.
 Between those calls the window also shows the tool that is running and any dialog the guard answered.
+The window has a taskbar button (with the progress in it) and stays on top without taking the focus; the user can minimize
+and restore it. At the end it waits for the user's **OK** (it never closes by itself: they may be away) and links to the
+**task report**, an HTML page under `%LOCALAPPDATA%\jeannot\reports\` with the steps and their times, every tool call, errors,
+answered dialogs, demonstrations and recipes learned. `done` returns the report path: give it to the user in your summary.
+`jeannot.exe --progress-demo` shows the window with sample data.
 
 **Stop.** If a call answers `STOPPED: …`, the user pressed Stop: that call did not run. Do not retry; tell the user what is done
 and what is left, and ask how to continue. Stop is only read between calls, so a running SOLIDWORKS operation is never cut.
@@ -57,7 +67,15 @@ written in blocks: if nothing was recorded, ask for a recorded macro (`sw_journa
 - **Selections** (`select` in `sw_feature` / `sw_call`): `{"name":"Sketch1"}`, `{"type":"FACE","at":["10mm",0,"5mm"]}`,
   `{"ref":"$sel1"}`, `{"origin":true}`; each may carry `"mark"` (the API's selection mark: e.g. 1 = direction, 2 = mirror plane,
   4 = feature to pattern, 256 = body). `sw_selection` shows what the user picked, with the `SelectByID2` string for each item.
-- **Files:** saves only inside the configured workspace; configured read-only folders always open read-only.
+- **Target document:** the tools act on the document set by `sw_file new|open|activate`, as long as the document in front of
+  SOLIDWORKS stays the one that was in front then; otherwise on the active document. `sw_status` marks the target with `*` and
+  lists the documents loaded without a window (assembly references); `sw_file activate path=<title or file>` makes one of them
+  the target, opening it in a window. `sw_run` ends its answer with `doc: <title>`.
+- **Files:** saves only inside the configured workspace; configured read-only folders always open read-only. A drawing saved as
+  `.pdf` exports every sheet. When a save fails, the answer says why (file open in another program, read-only, path too long…).
+- **Scripts** (`sw_run`): a method body has `swApp`, `doc`, `P(x)` and the `Sw` helpers in scope. A file with a full class
+  (`public static void Run(SldWorks swApp, ModelDoc2 doc, TextWriter output)`) gets the same usings (`Jeannot`, the interop
+  namespaces); compile errors give the line in your file.
 
 ## 3. Habits that save tokens
 - Search before reading; read one `section` instead of whole pages.
@@ -78,7 +96,13 @@ written in blocks: if nothing was recorded, ask for a recorded macro (`sw_journa
   on the entity (not on the screen). For drawings and assemblies they fall back to `SelectByID2`.
 - `sw_sketch` reports where the sketch axes point in the model ("sketch X = model +Y"): on the default Front plane the sketch
   X axis is not always the model X. A failed `sw_sketch` deletes the sketch it created; fix the input and call it again.
-- DimXpert: see recipe/dimxpert-scheme-to-drawing and recipe/dimxpert-mmc-dangling before editing frames.
+- `sw_sketch` references: `id`, `id.start|end|center`, `id.N`; a `rect`/`crect` has its sides in a fixed order, also by name:
+  `r.bottom` (0), `r.right` (1), `r.top` (2), `r.left` (3). `horizontal`/`vertical` between two points become the
+  points relation. A relation SOLIDWORKS refuses (wrong entities, already implied) is reported as a `warning:` line. Dimensions
+  without `at` are placed outside the rectangle or off the measured line. `close:false` keeps the sketch open for the next call.
+- DimXpert: see recipe/dimxpert-gtol-api-limits, recipe/dimxpert-scheme-to-drawing and recipe/dimxpert-mmc-dangling before
+  editing frames; `sw_check` reports annotations without a feature, dangling frames, bare and duplicated DimXpert features.
+- Localized SOLIDWORKS: feature, plane, view and material names are translated. See guide/localized-ui.
 - Modal dialogs ("all documents must be saved", warnings, confirmations) block an API call until someone answers. Every
   tool that drives SOLIDWORKS runs under a dialog guard: a dialog still open after 3 s is answered and reported as a
   `[dialog] "title": text | buttons [...] → pressed "X"` line in the result. Policy: "save all" only if every open document
@@ -91,4 +115,4 @@ written in blocks: if nothing was recorded, ask for a recorded macro (`sw_journa
 - `sw_api_reflect`: `limit` (lines, default 60). `sw_inspect`: `as` (view as an interface), `methods=true`, `limit`.
 - `sw_call`: `as` (interface). `sw_run`: `max` (output chars). `sw_command`: `module` (macro module).
 - `sw_progress`: `teach_wait_s` (seconds to wait for the user, default 600).
-- `sw_tree`: `limit`. `sw_view`: `clean=false` keeps sketches/planes visible; on drawings `region=[x1,y1,x2,y2]` (sheet mm) zooms in to read details. `sw_journal`: `lines`, `raw=true`. `sw_learn`: `tags`.
+- `sw_tree`: `limit`. `sw_check`: `limit` (interfering pairs listed, default 20). `sw_view`: `clean=false` keeps sketches/planes visible; on drawings `region=[x1,y1,x2,y2]` (sheet mm) zooms in to read details. `sw_journal`: `lines`, `raw=true`. `sw_learn`: `tags`.

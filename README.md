@@ -16,9 +16,9 @@ SOLIDWORKS can perform is reachable:
 |---|---|---|
 | **Read** | `sw_docs_search`, `sw_docs_read`, `sw_docs_toc` | A local full-text index of **every help file of your installation**: the API reference of every module (core, Simulation, Routing, Motion, PDM, Document Manager, DimXpert, Toolbox…), the complete user help, and the official tutorials. Plus curated guides and verified recipes. |
 | **Discover** | `sw_api_reflect`, `sw_inspect`, `sw_selection` | Exact signatures and enum values straight from the installed interop assemblies; live property values of any object (a feature's definition, a component, a drawing view…); what the user has selected and how to select it from code. |
-| **Act** | `sw_sketch`, `sw_feature`, `sw_call`, `sw_run`, `sw_command`, `sw_addin`, `sw_file` | Declarative fully-defined sketches; any feature through its FeatureData; any API method with named JSON arguments (units like `"20mm"`, enum names); C# scripts with the full API; UI commands and macros; turn add-ins (Simulation, Flow, Routing, CAM…) on and off. |
-| **Learn & verify** | `sw_journal`, `sw_learn`, `sw_check`, `sw_view`, `sw_measure`, `sw_tree` | Reads the API calls SOLIDWORKS records when *you* perform an action; saves verified recipes for next time; reports rebuild errors, under/over-defined sketches, flat patterns that do not unfold, interferences, dangling annotations; cropped screenshots. |
-| **Keep the user in the loop** | `sw_progress` | A small always-on-top window in the corner of the screen: task, current step, progress bar, time left. The user can **Stop** the agent (it stops before its next action, never in the middle of a SOLIDWORKS operation), **Teach** it an action by doing it by hand, and leave **feedback** on this repository. |
+| **Act** | `sw_sketch`, `sw_feature`, `sw_call`, `sw_run`, `sw_command`, `sw_addin`, `sw_file` | Declarative fully-defined sketches; any feature through its FeatureData; any API method with named JSON arguments (units like `"20mm"`, enum names); C# scripts with the full API; UI commands and macros; turn add-ins (Simulation, Flow, Routing, CAM, Toolbox, TolAnalyst…) on and off, also at every start. |
+| **Learn & verify** | `sw_journal`, `sw_learn`, `sw_check`, `sw_view`, `sw_measure`, `sw_tree` | Reads the API calls SOLIDWORKS records when *you* perform an action; saves verified recipes for next time; reports rebuild errors, under/over-defined sketches, DimXpert problems, flat patterns that do not unfold, interferences (grouped by pair of components), dangling annotations on every drawing sheet; cropped screenshots. |
+| **Keep the user in the loop** | `sw_progress` | A small dark window that stays on top without taking the focus, with its own taskbar button (progress shown in the button): task, current step, progress bar, time left. The user can **Stop** the agent (it stops before its next action, never in the middle of a SOLIDWORKS operation), **Teach** it an action by doing it by hand, and leave **feedback** on this repository. At the end it waits for **OK** and links to an HTML **task report** (steps and times, tool calls, errors, dialogs, recipes learned). |
 
 The server is a single C# executable with no runtime dependencies other than Windows and SOLIDWORKS. Nothing from Dassault Systèmes
 is redistributed: the help files are indexed on your machine and the interop assemblies are loaded from your installation.
@@ -61,7 +61,7 @@ Copy `jeannot.config.example.json` to `jeannot.config.json` in the jeannot-mcp f
 - `readOnly`: folders whose files always open read-only and are never written (e.g. released drawings, files you received).
 - `solidworks`: install folder, only if it is not found in the registry.
 - `dialogs`: `"auto"` (default) answers SOLIDWORKS modal dialogs that would block a call; `"off"` leaves them to you.
-- `progress`: `"on"` (default) shows the progress window and a tray icon; `"off"` hides both (`sw_progress` is still accepted).
+- `progress`: `"on"` (default) shows the progress window; `"off"` hides it (`sw_progress` is still accepted, and the task report is still written).
 - `feedback_url`: where the window's feedback link points (default: a new issue on this repository).
 
 ### Register with your MCP client
@@ -145,7 +145,7 @@ bin\jeannot.exe --run script.cs
 | An add-in API returns nothing (Simulation, Flow, Routing…) | It is probably installed but off: `sw_addin` lists them, `sw_addin {"load":"Simulation"}` turns one on. |
 | The exe cannot be replaced when updating | Your MCP client is running it: close the client (or reload the window) first. |
 | Screenshots are blank | SOLIDWORKS must not be minimized. |
-| You do not want the progress window | Set `"progress": "off"` in the config. Closing it with its × hides it until the next task. |
+| You do not want the progress window | Set `"progress": "off"` in the config. Its × (or right-click > hide) hides it until the next task; minimize it from its taskbar button. |
 | A call returns with a `[dialog] … pressed "Cancelar"` line | SOLIDWORKS asked something (e.g. save all documents) that was not safe to accept: save the documents inside the workspace and retry. |
 | Errors with another SOLIDWORKS version | Build from source (Option B) against your installation and open an issue with the output. |
 
