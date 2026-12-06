@@ -281,10 +281,14 @@ namespace Jeannot
             // ------------------------------------------------------------------ add-ins
         // ISldWorks.LoadAddIn only accepts the add-in DLL path (or "MBD"); GetAddInObject accepts a GUID or ProgID.
         // The catalogue is read from the registry: the AddIns keys, AddInsStartup and well-known API ProgIDs
-        // (SOLIDWORKS Simulation is COM-registered but listed in none of the AddIns keys).
+        // (SOLIDWORKS Simulation is COM-registered but listed in none of the AddIns keys), plus the built-in add-ins that are
+        // only registered as COM classes with a path relative to the program folder (Toolbox).
         public class AddInInfo { public string Title, Guid, Path, ProgId; }
 
         static readonly string[] KnownProgIds = { "SldWorks.Simulation", "FeatureWorks.FeatureWorksApp", "SWDesignChecker.SWDesignCheck", "Inspection.ExtSwAddin" };
+        static readonly string[][] KnownGuids = {
+            new[] { "ED783340-D5DB-11D4-BD5A-00C04F019809", "SOLIDWORKS Toolbox Library" },     // .\toolbox\swbrowser.dll
+            new[] { "ED78333F-D5DB-11D4-BD5A-00C04F019809", "SOLIDWORKS Toolbox Utilities" } }; // .\toolbox\swtoolbox.dll
 
         public static List<AddInInfo> AddIns(SldWorks app)
         {
@@ -309,6 +313,7 @@ namespace Jeannot
                 var g = GuidOfProgId(pid);
                 if (g != null) add(g, pid.Split('.')[1], pid);
             }
+            foreach (var kg in KnownGuids) if (ClassName(kg[0]) != null) add(kg[0], kg[1], null);
             return list.Where(x => x.Path != null).OrderBy(x => x.Title).ToList();
         }
 
@@ -337,7 +342,11 @@ namespace Jeannot
                     if (cb == null) foreach (var v in k.GetSubKeyNames()) using (var s = k.OpenSubKey(v)) { cb = s.GetValue("CodeBase") as string; if (cb != null) break; }
                     path = cb == null ? null : new Uri(cb).LocalPath;
                 }
-                return string.IsNullOrEmpty(path) ? null : System.Environment.ExpandEnvironmentVariables(path);
+                if (string.IsNullOrEmpty(path)) return null;
+                path = System.Environment.ExpandEnvironmentVariables(path);
+                // built-in add-ins (Toolbox) are registered relative to the SOLIDWORKS program folder: ".\toolbox\swbrowser.dll"
+                if (!System.IO.Path.IsPathRooted(path) && Interop.InstallDir != null) path = System.IO.Path.GetFullPath(System.IO.Path.Combine(Interop.InstallDir, path));
+                return path;
             }
         }
 
@@ -354,7 +363,44 @@ namespace Jeannot
                 ?? (GuidOfProgId(key) != null ? new AddInInfo { Title = key, ProgId = key, Guid = GuidOfProgId(key), Path = DllOf(GuidOfProgId(key)) } : null);
         }
 
+        /// Loaded = SOLIDWORKS returns its add-in object (Toolbox, TolAnalyst, Simulation… all do).
         public static bool AddInLoaded(SldWorks app, AddInInfo a) { return app.GetAddInObject("{" + a.Guid + "}") != null; }
+
+        /// Its DLL is mapped in the SOLIDWORKS process. A DLL stays mapped after UnloadAddIn: alone, this does not mean "loaded".
+        public static bool AddInDllLoaded(AddInInfo a, HashSet<string> modules)
+        {
+            return a.Path != null && modules.Contains(System.IO.Path.GetFileName(a.Path).ToLowerInvariant());
+        }
+
+        /// File names (lower case) of the DLLs loaded in the SOLIDWORKS process. Module paths can be 8.3 short names: compare by name.
+        public static HashSet<string> LoadedModules()
+        {
+            var set = new HashSet<string>();
+            try
+            {
+                foreach (var p in System.Diagnostics.Process.GetProcessesByName("SLDWORKS"))
+                    foreach (System.Diagnostics.ProcessModule m in p.Modules) set.Add(m.ModuleName.ToLowerInvariant());
+            }
+            catch { }
+            return set;
+        }
+
+        /// The add-in starts with SOLIDWORKS (HKCU\SOFTWARE\SolidWorks\AddInsStartup\{guid} = 1).
+        public static bool AddInStartup(AddInInfo a)
+        {
+            using (var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"SOFTWARE\SolidWorks\AddInsStartup\{" + a.Guid + "}"))
+            {
+                if (k == null) return false;
+                var v = k.GetValue("");
+                return v != null && System.Convert.ToInt32(v) == 1;
+            }
+        }
+
+        public static void SetAddInStartup(AddInInfo a, bool on)
+        {
+            using (var k = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(@"SOFTWARE\SolidWorks\AddInsStartup\{" + a.Guid + "}"))
+                k.SetValue("", on ? 1 : 0, Microsoft.Win32.RegistryValueKind.DWord);
+        }
 
         /// The add-in's API object, loading the add-in first if needed (e.g. Sw.AddIn(swApp, "Simulation") -> CwAddincallback).
         public static object AddIn(SldWorks app, string key)

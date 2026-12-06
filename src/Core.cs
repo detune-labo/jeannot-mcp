@@ -196,11 +196,45 @@ namespace Jeannot
             get { try { Marshal.GetActiveObject("SldWorks.Application"); return true; } catch { return false; } }
         }
 
+        // The document the tools act on. sw_file new/open/activate set it; it stays the target while the document SOLIDWORKS
+        // shows in front is the one that was in front when it was set. If the user (or a script) brings another document to the
+        // front, that one becomes the target again. This covers documents loaded only as references of an assembly, which
+        // SOLIDWORKS cannot always bring to the front.
+        static ModelDoc2 current;
+        static string frontWhenSet;
+
+        public static void SetCurrent(ModelDoc2 d)
+        {
+            current = d;
+            var front = App.ActiveDoc as ModelDoc2;
+            frontWhenSet = front == null ? null : front.GetTitle();
+        }
+
+        /// The target document, or null when no document is open.
+        public static ModelDoc2 DocOrNull
+        {
+            get
+            {
+                var app = App;
+                var front = app.ActiveDoc as ModelDoc2;
+                if (current != null)
+                {
+                    string t = null;
+                    try { t = current.GetTitle(); } catch { current = null; }
+                    bool open = t != null && ((object[])app.GetDocuments() ?? new object[0]).Cast<ModelDoc2>().Any(x => x.GetTitle() == t);
+                    string frontTitle = front == null ? null : front.GetTitle();
+                    if (open && frontTitle == frontWhenSet) return current;
+                    current = null;
+                }
+                return front;
+            }
+        }
+
         public static ModelDoc2 Doc
         {
             get
             {
-                var d = App.ActiveDoc as ModelDoc2;
+                var d = DocOrNull;
                 if (d == null) throw new InvalidOperationException("No active document.");
                 return d;
             }

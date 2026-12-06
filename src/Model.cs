@@ -28,17 +28,24 @@ namespace Jeannot
             var sb = new StringBuilder();
             var app = Conn.App;
             sb.Append("SOLIDWORKS ").Append(app.RevisionNumber()).Append(" | jeannot ").Append(Program.Version).Append('\n');
-            var active = app.ActiveDoc as ModelDoc2;
+            var active = Conn.DocOrNull;
             var docs = (object[])app.GetDocuments() ?? new object[0];
+            var hiddenDocs = new List<string>();
             foreach (ModelDoc2 d in docs)
             {
-                if (!d.Visible) continue;
+                if (!d.Visible && !(active != null && d.GetTitle() == active.GetTitle())) { hiddenDocs.Add(d.GetTitle()); continue; }
                 sb.Append(active != null && d.GetTitle() == active.GetTitle() ? "* " : "  ").Append(d.GetTitle())
                   .Append(" [").Append(((swDocumentTypes_e)d.GetType()).ToString().Replace("swDoc", "").ToLowerInvariant()).Append("]")
                   .Append(d.GetSaveFlag() ? " modified" : "").Append(d.IsOpenedReadOnly() ? " read-only" : "")
                   .Append(string.IsNullOrEmpty(d.GetPathName()) ? "" : "  " + d.GetPathName()).Append('\n');
             }
             if (docs.Length == 0) sb.Append("(no documents open)\n");
+            else
+            {
+                if (hiddenDocs.Count > 0) sb.Append("  loaded without a window (assembly references; sw_file activate opens one): ").Append(string.Join(", ", hiddenDocs.Take(40)))
+                                            .Append(hiddenDocs.Count > 40 ? " … " + (hiddenDocs.Count - 40) + " more" : "").Append('\n');
+                sb.Append("* = target of the tools (sw_file new / open / activate change it)\n");
+            }
             if (active != null) { double m; sb.Append("units: ").Append(Sw.DocUnit(active, out m)).Append('\n'); }
             sb.Append("workspace: ").Append(Config.Workspace).Append(Config.ReadOnly.Length > 0 ? " | read-only: " + string.Join("; ", Config.ReadOnly) : "").Append('\n');
             sb.Append("docs index: ").Append(Docs.Ready ? "ready" : Docs.BuildStatus ?? "missing (run jeannot.exe --index)");
@@ -47,25 +54,38 @@ namespace Jeannot
         }
 
         // ------------------------------------------------------------------ sw_addin
-        public static Result AddIn(string load, string unload)
+        public static Result AddIn(string load, string unload, bool? startup)
         {
             var app = Conn.App;
             string key = load ?? unload;
             if (key == null)
             {
                 var sb = new StringBuilder();
+                var mods = Sw.LoadedModules();
                 foreach (var x in Sw.AddIns(app))
-                    sb.Append(Sw.AddInLoaded(app, x) ? "[on]  " : "[off] ").Append(x.Title ?? "?").Append(x.ProgId != null ? "  progid " + x.ProgId : "")
-                      .Append("  {").Append(x.Guid).Append("}\n");
-                sb.Append("Load with sw_addin {load:'<title>'}; in scripts Sw.AddIn(swApp, \"<title>\") returns its API object (GetAddInObject).");
+                    sb.Append(Sw.AddInLoaded(app, x) ? "[on]  " : Sw.AddInDllLoaded(x, mods) ? "[dll] " : "[off] ").Append(x.Title ?? "?").Append(Sw.AddInStartup(x) ? "  (starts with SOLIDWORKS)" : "")
+                      .Append(x.ProgId != null ? "  progid " + x.ProgId : "").Append("  {").Append(x.Guid).Append("}\n");
+                sb.Append("[on] = loaded (SOLIDWORKS returns its add-in object); [dll] = its DLL is in memory but no object (loaded without API, or unloaded this session). Load with sw_addin {load:'<title>'} (+ startup:true to load it ");
+                sb.Append("at every start); in scripts Sw.AddIn(swApp, \"<title>\") returns its API object, if it has one.");
                 return Result.Text(sb.ToString());
             }
             var a = Sw.FindAddIn(app, key);
             if (a == null) return Result.Fail("No add-in matches '" + key + "'. Call sw_addin without arguments to list them.");
-            if (unload != null) return Result.Text("UnloadAddIn " + a.Title + ": " + app.UnloadAddIn(a.Path));
-            if (Sw.AddInLoaded(app, a)) return Result.Text(a.Title + " already loaded");
+            string start = "";
+            if (startup.HasValue) { Sw.SetAddInStartup(a, startup.Value); start = startup.Value ? " | starts with SOLIDWORKS from now on" : " | no longer starts with SOLIDWORKS"; }
+            if (unload != null)
+            {
+                int u = app.UnloadAddIn(a.Path);
+                return Result.Text("UnloadAddIn " + a.Title + ": " + (u == 0 ? "ok" : "code " + u) + (Sw.AddInLoaded(app, a) ? " | still loaded" : " | unloaded") + start, u != 0);
+            }
+            if (Sw.AddInLoaded(app, a)) return Result.Text(a.Title + " already loaded" + start);
+            if (!File.Exists(a.Path)) return Result.Fail("The DLL of " + a.Title + " does not exist: " + a.Path + " (repair the installation, or activate it in Tools > Add-Ins).");
             var st = (swLoadAddinError_e)app.LoadAddIn(a.Path);
-            return Result.Text("LoadAddIn " + a.Title + " (" + a.Path + "): " + st + (Sw.AddInLoaded(app, a) ? " | API object available" : ""), st != swLoadAddinError_e.swSuccess);
+            bool obj = Sw.AddInLoaded(app, a), ok = obj || st == swLoadAddinError_e.swSuccess;
+            string what = !ok ? "not loaded: " + st + " (license, or not available in this installation; try Tools > Add-Ins)"
+                        : obj ? "loaded | API object available (Sw.AddIn in scripts)" : "loaded (LoadAddIn: success); it exposes no API object";
+            bool loaded = ok;
+            return Result.Text(a.Title + ": " + what + " | " + a.Path + start, !loaded);
         }
 
         // ------------------------------------------------------------------ sw_run
@@ -87,8 +107,10 @@ namespace Jeannot
             }
             if (string.IsNullOrWhiteSpace(code)) return Result.Fail("Give code or file.");
             bool full = code.Contains("static void Run(");
-            string src = full ? code : Prefix + code + "\n  }\n}\n";
-            int offset = full ? 0 : Prefix.Split('\n').Length - 1;
+            // A full class gets the same usings as a body (Jeannot.Sw, the interop namespaces) on one extra first line;
+            // a repeated using is only warning CS0105.
+            string src = full ? FullPrefix + code : Prefix + code + "\n  }\n}\n";
+            int offset = Offset(code);
             string hash;
             using (var sha = SHA1.Create()) hash = Convert.ToBase64String(sha.ComputeHash(Encoding.UTF8.GetBytes(src)));
             MethodInfo run;
@@ -103,7 +125,7 @@ namespace Jeannot
                 if (res.Errors.HasErrors)
                 {
                     var errs = res.Errors.Cast<CompilerError>().Where(e => !e.IsWarning).ToList();
-                    return Result.Fail("Compile errors (C# 5: no $\"\", ?., nameof, =>members):\n" + string.Join("\n",
+                    return Result.Fail("Compile errors (C# 5: no $\"\", ?., nameof, =>members; helpers: Jeannot.Sw):\n" + string.Join("\n",
                         errs.Take(6).Select(e => "  line " + (e.Line - offset) + ": " + e.ErrorNumber + " " + e.ErrorText)) +
                         (errs.Count > 6 ? "\n  … " + (errs.Count - 6) + " more" : ""));
                 }
@@ -115,20 +137,23 @@ namespace Jeannot
             var app = Conn.App;
             var output = new StringWriter();
             var clock = Stopwatch.StartNew();
-            try { run.Invoke(null, new object[] { app, app.ActiveDoc as ModelDoc2, output }); }
+            var target = Conn.DocOrNull;
+            string docTag = target == null ? "no document" : "doc: " + target.GetTitle();
+            try { run.Invoke(null, new object[] { app, target, output }); }
             catch (TargetInvocationException e)
             {
                 var ie = e.InnerException ?? e;
                 var at = (ie.StackTrace ?? "").Split('\n').FirstOrDefault(l => l.Contains(".Run(")) ?? "";
                 var ln = System.Text.RegularExpressions.Regex.Match(at, @":\D*(\d+)\s*$");
                 if (ln.Success) at = "at script line " + (int.Parse(ln.Groups[1].Value) - Offset(code));
-                return Result.Fail(Cap(output.ToString(), max) + "\nException: " + ie.GetType().Name + ": " + ie.Message + (at.Length > 0 ? "\n" + at.Trim() : ""));
+                return Result.Fail(Cap(output.ToString(), max) + "\nException: " + ie.GetType().Name + ": " + ie.Message + (at.Length > 0 ? "\n" + at.Trim() : "") + "\n[" + docTag + "]");
             }
             var text = output.ToString();
-            return Result.Text((text.Length > 0 ? Cap(text, max) : "(no output)") + string.Format(CultureInfo.InvariantCulture, " [{0:0.0}s]", clock.Elapsed.TotalSeconds));
+            return Result.Text((text.Length > 0 ? Cap(text, max) : "(no output)") + string.Format(CultureInfo.InvariantCulture, " [{0:0.0}s | {1}]", clock.Elapsed.TotalSeconds, docTag));
         }
 
-        static int Offset(string code) { return code.Contains("static void Run(") ? 0 : Prefix.Split('\n').Length - 1; }
+                const string FullPrefix = "using System; using System.IO; using System.Linq; using SolidWorks.Interop.sldworks; using SolidWorks.Interop.swconst; using Jeannot;\n";
+        static int Offset(string code) { return code.Contains("static void Run(") ? 1 : Prefix.Split('\n').Length - 1; }
 
         static string Cap(string s, int max)
         {
@@ -879,6 +904,7 @@ namespace Jeannot
             {
                 case "new":
                     var d = Sw.New(app, kind ?? "part", units);
+                    if (d != null) Conn.SetCurrent(d);
                     return d == null ? Result.Fail("NewDocument failed (check the default template in Tools > Options > Default Templates).")
                                      : Result.Text("new " + (kind ?? "part") + ": " + d.GetTitle() + (units != null ? " (" + units + ")" : ""));
                 case "open": return Open(app, Config.Resolve(path), readOnly);
@@ -887,12 +913,38 @@ namespace Jeannot
                     if (all) { app.CloseAllDocuments(true); return Result.Text("closed all documents (unsaved changes discarded)"); }
                     var doc = Conn.Doc; var t = doc.GetTitle(); app.CloseDoc(t);
                     return Result.Text("closed without saving: " + t);
-                case "activate":
-                    int e = 0;
-                    var a = app.ActivateDoc3(path, false, (int)swRebuildOnActivation_e.swUserDecision, ref e);
-                    return a == null ? Result.Fail("No open document titled " + path) : Result.Text("active: " + path);
+                case "activate": return Activate(app, path);
             }
             return Result.Fail("action must be new, open, save, close or activate");
+        }
+
+        /// Makes an open document the target of the tools: by title, full path or file name. A document loaded only as a
+        /// reference of an assembly has no window: it gets one (OpenDoc6) before being brought to the front.
+        static Result Activate(SldWorks app, string key)
+        {
+            if (string.IsNullOrEmpty(key)) return Result.Fail("Give path: the title, full path or file name of an open document.");
+            var docs = ((object[])app.GetDocuments() ?? new object[0]).Cast<ModelDoc2>().ToList();
+            string k = key.Trim();
+            Func<ModelDoc2, bool> byTitle = x => string.Equals(x.GetTitle(), k, StringComparison.OrdinalIgnoreCase) ||
+                                                 string.Equals(Path.GetFileNameWithoutExtension(x.GetTitle()), Path.GetFileNameWithoutExtension(k), StringComparison.OrdinalIgnoreCase) && Path.GetExtension(k).Length == 0;
+            var doc = docs.FirstOrDefault(x => string.Equals(x.GetPathName(), Config.Resolve(k), StringComparison.OrdinalIgnoreCase))
+                   ?? docs.FirstOrDefault(x => string.Equals(Path.GetFileName(x.GetPathName()), Path.GetFileName(k), StringComparison.OrdinalIgnoreCase))
+                   ?? docs.FirstOrDefault(byTitle);
+            if (doc == null) return Result.Fail("No open document matches '" + key + "'. Open: " + string.Join(", ", docs.Select(x => x.GetTitle())));
+            string note = "";
+            if (!doc.Visible && !string.IsNullOrEmpty(doc.GetPathName()))
+            {
+                int oe = 0, ow = 0;
+                var opened = app.OpenDoc6(doc.GetPathName(), doc.GetType(), (int)swOpenDocOptions_e.swOpenDocOptions_Silent, "", ref oe, ref ow);
+                if (opened != null) { doc = opened; note = " (it was loaded only as a reference: opened in its own window)"; }
+            }
+            int e = 0;
+            app.ActivateDoc3(doc.GetTitle(), false, (int)swRebuildOnActivation_e.swDontRebuildActiveDoc, ref e);
+            Conn.SetCurrent(doc);
+            var front = app.ActiveDoc as ModelDoc2;
+            if (front == null || front.GetTitle() != doc.GetTitle())
+                note += " | SOLIDWORKS keeps " + (front == null ? "no document" : front.GetTitle()) + " in front; the tools act on " + doc.GetTitle() + " anyway";
+            return Result.Text("active: " + doc.GetTitle() + note);
         }
 
         static Result Open(SldWorks app, string path, bool readOnly)
@@ -917,6 +969,7 @@ namespace Jeannot
             }
             if (doc == null) return Result.Fail("Could not open (error " + (swFileLoadError_e)err + "): " + path);
             app.ActivateDoc3(doc.GetTitle(), false, (int)swRebuildOnActivation_e.swDontRebuildActiveDoc, ref err);
+            Conn.SetCurrent(doc);
             return Result.Text("opened " + doc.GetTitle() + (doc.IsOpenedReadOnly() ? " [read-only]" : "") + (warn != 0 ? " (warnings " + warn + ")" : ""));
         }
 
