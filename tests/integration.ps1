@@ -125,6 +125,33 @@ Tool "sw_file" '{"action":"close"}' | Out-Null
 Remove-Item Env:\JEANNOT_WORKSPACE
 Remove-Item $ws -Recurse -Force -ErrorAction SilentlyContinue
 
+"== sw_toolbox (ISO 4014 M6x30 and M8x40 in one file, a configuration each, in a temporary workspace)"
+$o = Tool "sw_toolbox" '{"action":"browse","query":"4014"}'
+$tbData = ($LASTEXITCODE -eq 0)
+if (-not $tbData) { "SKIP Toolbox data not found: $o" } else {
+    $ws = Join-Path ([IO.Path]::GetTempPath()) ("jeannot-tb-test-" + $PID)
+    New-Item -ItemType Directory -Force $ws | Out-Null
+    $env:JEANNOT_WORKSPACE = $ws
+    $o = Tool "sw_toolbox" '{"action":"sizes","standard":"ISO","part":"4014"}'
+    Check "sizes of ISO 4014" ($o -match "M6, M8, M10") $o
+    $o = Tool "sw_toolbox" '{"action":"make","standard":"ISO","part":"4014","size":"M6","Length":25}'
+    Check "a length the standard does not have is refused with the choices" ($LASTEXITCODE -ne 0 -and $o -match "Choices: 30, 35") $o
+    $o = Tool "sw_toolbox" '{"action":"make","standard":"ISO","part":"4014","size":"M6","Length":30}'
+    Check "M6x30: copy of the master, box 34 x 11.547 x 10, thread length 18 by default" ($o -match "copied the master" -and $o -match "box 34 x 11.547 x 10" -and $o -match "Thread Length = 18" -and $o -match [regex]::Escape($ws)) $o
+    $o = Tool "sw_toolbox" '{"action":"make","standard":"ISO","part":"4014","size":"M8","Length":40}'
+    Check "M8x40 in the same file: box 45.3 x 15.011 x 13, 2 configurations" ($o -notmatch "copied" -and $o -match "box 45.3 x 15.011 x 13" -and $o -match "configurations: [^,\n]+, [^,\n]+$") $o
+    $o = Tool "sw_check" '{}'
+    Check "the part has no problems" ($o -match "no problems") $o
+    Tool "sw_file" '{"action":"close"}' | Out-Null
+    $o = Tool "sw_toolbox" '{"action":"sizes","standard":"ISO","part":"Radial Ball  ISO 15","Bore":25,"OD":47}'
+    Check "bearing sizes filtered by bore and OD (1025 = 25 x 47 x 12)" ($o -match "1025: Bore 25, OD 47, Thickness 12") $o
+    $o = Tool "sw_toolbox" '{"action":"make","standard":"ISO","part":"Radial Ball  ISO 15","size":"1025","Display":"Detailed"}'
+    Check "bearing: conditions evaluated, detailed balls on, box 12 x 47 x 47" ($o -match "features on: BallDetailed" -and $o -match "off: BallsSimplified" -and $o -notmatch '\$IF\$' -and $o -match "box 12 x 47 x 47") $o
+    Tool "sw_file" '{"action":"close"}' | Out-Null
+    Remove-Item Env:\JEANNOT_WORKSPACE
+    Remove-Item $ws -Recurse -Force -ErrorAction SilentlyContinue
+}
+
 "== over-defined sketch"
 Tool "sw_file" '{"action":"new","kind":"part","units":"mm"}' | Out-Null
 $o = Tool "sw_sketch" '{"entities":[{"id":"l","line":[0,0,50,0]},{"id":"m","line":[0,10,50,10]}],"relations":[["horizontal","l"],["horizontal","m"],["perpendicular","l","m"]]}'

@@ -101,6 +101,28 @@ The order matters (recipe/dimxpert-gtol-api-limits); each action ends with the D
 Frames with other values or datums than the scheme's (e.g. position Ø0.14Ⓜ A CⓂ when the scheme made another) go on the
 drawing: `sw_dimxpert` refuses `gtol` with that explanation.
 
+## 1e. Toolbox standard parts: `sw_toolbox`
+Reads the Toolbox database (`swbrowser.sldedb`, read-only) and the masters; the add-in does not need to be on.
+1. `action=browse` lists the standards; `standard=ISO` its types; `query=4014` (or `query=bearing`) searches every standard.
+2. `action=sizes standard=ISO part=4014`: the sizes (the first 80 and how many) and the values that come with a size
+   (bore, OD, thickness…). Filter by them to find a size: `"Bore":25,"OD":47` lists each matching size with its values.
+   ISO 15 bearings are named by dimension series + bore (`1025` = 25 x 47 x 12, the 6005), not by bearing number.
+   With `size=` it also lists the choices for that size (length, thread length, display…) and every driving dimension.
+3. `action=make standard=ISO part=4014 size=M8 Length=40` (choices by name, or under `options:{…}`): one file per type,
+   `Toolbox\<type>.SLDPRT` in the workspace (`path=` for another), **one configuration per size**, named and described as
+   Toolbox does. The first call copies the master (opened read-only, never saved) and removes the master's own
+   configurations; the next ones add configurations to that copy. Each driving dimension is set only in its
+   configuration, the part is rebuilt and checked before saving; `ToolboxPartType` = 0 (a normal part), properties
+   Descripción / Norma (+ `material=`). `assembly=<open assembly>` also inserts it with that configuration.
+   - A value the table does not have is refused with the valid ones (`Length 25 is not a choice for this size. Choices: 30…`).
+   - A choice that only follows another one or drives no dimension (thread length, thread display, property class) takes
+     the first value and says so (`defaults taken: …`): give it by name to change it.
+   - Choices that switch features (bearing `Display` Simplified/Detailed, `Cage`) suppress or unsuppress them in that
+     configuration only (`features on: …; off: …`). Toolbox conditions (`$IF$…$ENDIF$`) are evaluated.
+   - SOLIDWORKS opens one document per file name: if another `<type>.SLDPRT` is open from elsewhere, close it first.
+   - Bearing masters keep a "Clipboard" sketch that only holds counts: `sw_check` reports it under-defined; it comes
+     from the master.
+
 ## 2. Conventions
 - **Units:** the API uses meters and radians. Every tool argument also accepts `"20mm"`, `"1.5in"`, `"30deg"`.
   `sw_sketch` takes bare numbers in the document units (or `units=mm|in`).

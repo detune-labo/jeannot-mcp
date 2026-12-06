@@ -14,7 +14,12 @@ So, with or without the add-in, a part of a given size is made from its master, 
 - Size tables: `swbrowser.sldedb` (SQLite) in that language folder: query the size rows of the part for the parameter values.
 - Masters: two levels up, `<data folder>\browser\<standard>\<category>\...\*.sldprt`.
 
-## Tested procedure (C# 5, sw_run)
+## With Jeannot 0.3.0 or later: `sw_toolbox`
+`sw_toolbox action=browse query=6005` → `action=sizes standard=ISO part=…` → `action=make … size=… Length=…`
+(guide/usage section 1e). It does every step below: values from the size tables, one configuration per size in one
+workspace copy per type, master never saved, rebuild check, optional insertion into an assembly.
+
+## Tested procedure by hand (C# 5, sw_run), for older versions or a master the tool cannot drive
 1. `swApp.OpenDoc6(master, swDocPART, swOpenDocOptions_ReadOnly | Silent, "", ref e, ref w)`.
 2. For each driving dimension: `((Dimension)doc.Parameter("D1@<sketch>")).SetSystemValue3(value_m, swSetValue_InThisConfiguration, null)`.
    Sketch names are translated: read them with `sw_tree`, do not guess "Sketch1".

@@ -1,6 +1,11 @@
 # Changelog
 
 ## 0.3.0 — unreleased
+- **New tool `sw_toolbox`:** Toolbox standard parts from the Toolbox database (read with Windows' own SQLite, read-only):
+  `browse` (standards, types, search), `sizes` (filtered by bore, OD…), `make` (one workspace file per type, one
+  configuration per size, values from the size tables, Toolbox conditions evaluated, display choices suppress features
+  in that configuration, master never saved; optional insertion into an assembly). Choices the table does not have are
+  refused with the valid ones; choices that drive no dimension default to the first and are reported.
 - **New tool `sw_dimxpert`:** DimXpert on the target part in the order that survives a reopen: `clean` (and save),
   `defaults` (frame and dimension values before the scheme), `datum`, `scheme` (turned/prismatic, geometric/plus-minus,
   without counterbores and compound holes by default; a second scheme is refused), `size`/`location` (limits, bilateral or
