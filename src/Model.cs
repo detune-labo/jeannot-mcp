@@ -830,7 +830,7 @@ namespace Jeannot
             {
                 if (clean && !drawing) foreach (var t in toggles) ext.SetUserPreferenceToggle(t, none, false);
                 doc.ClearSelection2(true);
-                using (Progress.Hidden())
+                // SaveBMP renders off screen: windows over SOLIDWORKS (the progress window) never show in it, so nothing is hidden
                 if (view == "grid" && !drawing)
                 {
                     // Fixed 2x2 cells, each view scaled to fit its cell (views have very different aspect ratios)

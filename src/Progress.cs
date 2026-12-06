@@ -37,7 +37,6 @@ namespace Jeannot
         // tool state
         static string tool;
         static DateTime toolStart;
-        static int hidden;                           // > 0 while a screenshot is taken
         // user requests
         static volatile bool stopRequested;
         static string pendingTeach;                  // a demonstration the user offered, for the next tool call
@@ -126,20 +125,6 @@ namespace Jeannot
             lock (Lock) note = s;
             TaskLog.Event("note", s, null, DateTime.UtcNow);
             Poke();
-        }
-
-        /// Make the window invisible while a screenshot is taken (it keeps its taskbar button).
-        public static IDisposable Hidden()
-        {
-            lock (Lock) hidden++;
-            Apply(true);
-            return new Scope(() => { lock (Lock) hidden--; Poke(); });
-        }
-
-        sealed class Scope : IDisposable
-        {
-            Action a; public Scope(Action a) { this.a = a; }
-            public void Dispose() { if (a != null) a(); a = null; }
         }
 
         // ------------------------------------------------------------------ sw_progress
@@ -382,7 +367,10 @@ namespace Jeannot
                 CGreen = Color.FromArgb(34, 197, 94), CAmber = Color.FromArgb(234, 179, 8), CBorder = Color.FromArgb(64, 64, 64),
                 CBtn = Color.FromArgb(45, 45, 48), CBtnHover = Color.FromArgb(62, 62, 66), CHover = Color.FromArgb(60, 60, 60),
                 CClose = Color.FromArgb(196, 43, 28), CStopText = Color.FromArgb(248, 140, 130), CNote = Color.FromArgb(229, 192, 123);
-            const int LW = 320, LTitle = 28;                // logical width and title bar height (96 dpi pixels)
+            // logical sizes (96 dpi pixels): title bar, width range, and extra height the user can add for the history
+            const int LTitle = 28, LWMin = 320, LWMax = 900, LExtraMax = 600, LHist = 40;
+            int lw = LWMin, extraH;                         // current logical width and extra height (the user resizes them)
+            bool layingOut;
 
             readonly TextBox tNote;
             readonly Button bStop, bTeach, bDone, bCancel, bOk;
@@ -394,6 +382,9 @@ namespace Jeannot
 
             // what OnPaint draws (filled by Refresh_)
             string pTask = "", pStep = "", pPct = "", pInfo = "", pNote = "", pReq = "";
+            List<TaskLog.Ev> pHist = new List<TaskLog.Ev>();
+            readonly ToolTip tipText;                       // full text of a line cut with "…"
+            int tipZone = -1;
             double pFrac; bool pMarquee, pTeach, pFinished; Color pDot, pBar;
             float marquee;
             // window state
@@ -427,7 +418,8 @@ namespace Jeannot
                 bOk = MakeButton(L("Aceptar", "OK"), CAccent, Color.White); bOk.Visible = false;
                 Controls.AddRange(new Control[] { tNote, bStop, bTeach, bDone, bCancel, bOk });
 
-                var tip = new ToolTip();
+                var tip = new ToolTip { ShowAlways = true };     // ShowAlways: the window is never the active one
+                tipText = new ToolTip { ShowAlways = true, InitialDelay = 300, AutoPopDelay = 30000 };
                 tip.SetToolTip(bStop, L("Termina el paso en curso y frena antes del siguiente. No corta una operación de SOLIDWORKS a la mitad.",
                                         "Finishes the current step and stops before the next one. Never cuts a SOLIDWORKS operation in half."));
                 tip.SetToolTip(bTeach, L("Mostrale al agente cómo se hace algo: lo hacés a mano en SOLIDWORKS y él lee lo que quedó registrado.",
@@ -437,6 +429,7 @@ namespace Jeannot
                 menu.Items.Add(L("Enseñarle una acción al agente", "Teach the agent an action"), null, (o, e) => StartUserTeach());
                 menu.Items.Add(L("Ver informe de la tarea", "Open the task report"), null, (o, e) => OpenReport());
                 menu.Items.Add(L("Opinar sobre Jeannot", "Feedback on Jeannot"), null, (o, e) => OpenFeedback());
+                menu.Items.Add(L("Mostrar u ocultar el historial", "Show or hide the history"), null, (o, e) => ToggleHistory());
                 menu.Items.Add(new ToolStripSeparator());
                 menu.Items.Add(L("Minimizar", "Minimize"), null, (o, e) => MinimizeByUser());
                 menu.Items.Add(L("Ocultar hasta la próxima tarea", "Hide until the next task"), null, (o, e) => CloseByUser());
@@ -504,27 +497,56 @@ namespace Jeannot
                 LayoutControls();
             }
 
+            int BaseH { get { return pTeach ? 182 : 166; } }
+
             void LayoutControls()
             {
-                int h = pTeach ? 182 : 166;
-                var size = new Size(S(LW), S(h));
+                int h = BaseH + extraH;
+                var size = new Size(S(lw), S(h));
                 bool iconic = IsHandleCreated && IsIconic(Handle);
-                if (ClientSize != size && !iconic)          // never while minimized: its position is then -32000
+                bool off = Math.Abs(ClientSize.Width - size.Width) > 2 || Math.Abs(ClientSize.Height - size.Height) > 2;   // rounding of a user drag is not a change
+                if (!iconic)                                // never while minimized: its position is then -32000
                 {
                     int bottom = Bottom;
-                    ClientSize = size;
-                    if (Visible) Top = bottom - Height;     // grow upwards: the bottom edge stays where it was
+                    layingOut = true;
+                    try
+                    {
+                        MinimumSize = new Size(S(LWMin), S(BaseH)); MaximumSize = new Size(S(LWMax), S(BaseH + LExtraMax));
+                        if (off) ClientSize = size;
+                    }
+                    finally { layingOut = false; }
+                    if (off && Visible) Top = bottom - Height;     // grow upwards: the bottom edge stays where it was
                 }
                 int by = S(h - 34);
                 bStop.SetBounds(S(12), by, S(86), S(26)); bTeach.SetBounds(S(104), by, S(86), S(26));
                 bDone.SetBounds(S(12), by, S(86), S(26)); bCancel.SetBounds(S(104), by, S(110), S(26)); bOk.SetBounds(S(12), by, S(86), S(26));
-                tNote.SetBounds(S(12), S(114), S(LW - 24), S(24));
-                rMin = new Rectangle(S(LW - 64), 0, S(32), S(LTitle)); rClose = new Rectangle(S(LW - 32), 0, S(32), S(LTitle));
-                rLink = new Rectangle(S(LW - 112), by, S(100), S(26));
+                tNote.SetBounds(S(12), S(114), S(lw - 24), S(24));
+                rMin = new Rectangle(S(lw - 64), 0, S(32), S(LTitle)); rClose = new Rectangle(S(lw - 32), 0, S(32), S(LTitle));
+                rLink = new Rectangle(S(lw - 112), by, S(100), S(26));
                 Invalidate();
             }
 
-            Rectangle BarRect() { return new Rectangle(S(12), S(84), S(LW - 24), S(4)); }
+            Rectangle BarRect() { return new Rectangle(S(12), S(84), S(lw - 24), S(4)); }
+            Rectangle TaskRect() { return new Rectangle(S(26), S(34), S(lw - 38), S(24)); }
+            Rectangle StepRect() { return new Rectangle(S(12), S(60), S(lw - 24 - (pPct.Length > 0 ? 44 : 0)), S(20)); }
+            Rectangle InfoRect() { return new Rectangle(S(12), S(94), S(lw - 24), S(18)); }
+            Rectangle NoteRect() { return new Rectangle(S(12), S(110), S(lw - 24), S(18)); }
+            Rectangle HistRect() { int top = S(BaseH - 34); return new Rectangle(S(12), top, S(lw - 24), S(extraH) - S(8)); }
+
+            /// The user dragged an edge: keep the new size (logical units) for the layout and the next sessions.
+            void TakeUserSize()
+            {
+                if (layingOut || !IsHandleCreated || IsIconic(Handle)) return;
+                lw = Math.Max(LWMin, Math.Min(LWMax, (int)Math.Round(ClientSize.Width / s)));
+                extraH = Math.Max(0, Math.Min(LExtraMax, (int)Math.Round(ClientSize.Height / s) - BaseH));
+                if (extraH < LHist / 2) extraH = 0;     // too small to show anything: snap shut
+            }
+
+            void ToggleHistory()
+            {
+                extraH = extraH > 0 ? 0 : 180;
+                LayoutControls(); EnsureOnScreen(); SavePosition();
+            }
 
             // -------------------------------------------------------------- window styles and messages
             protected override bool ShowWithoutActivation { get { return true; } }
@@ -568,15 +590,27 @@ namespace Jeannot
                 if (m.Msg == WM_NCHITTEST && m.Result.ToInt32() == 1 /*HTCLIENT*/)
                 {
                     var p = PointToClient(new Point((short)(m.LParam.ToInt64() & 0xFFFF), (short)((m.LParam.ToInt64() >> 16) & 0xFFFF)));
-                    if (p.Y < S(LTitle) && !rMin.Contains(p) && !rClose.Contains(p)) m.Result = new IntPtr(2);   // HTCAPTION: drag by the title bar
+                    int edge = Edge(p);
+                    if (edge != 0) m.Result = new IntPtr(edge);                                                   // resize by any edge
+                    else if (p.Y < S(LTitle) && !rMin.Contains(p) && !rClose.Contains(p)) m.Result = new IntPtr(2);   // HTCAPTION: drag by the title bar
                 }
                 if (m.Msg == WM_SIZE)
                 {
                     int kind = m.WParam.ToInt32();
                     if (kind == 1 /*SIZE_MINIMIZED*/ && !selfMin) autoMinimized = false;        // the user minimized it (taskbar or _)
-                    if (kind == 0 /*SIZE_RESTORED*/) { autoMinimized = false; LayoutControls(); EnsureOnScreen(); KeepOnTop(); }
+                    if (kind == 0 /*SIZE_RESTORED*/) { autoMinimized = false; TakeUserSize(); LayoutControls(); EnsureOnScreen(); KeepOnTop(); }
                 }
                 if (m.Msg == WM_EXITSIZEMOVE) SavePosition();
+            }
+
+            /// HTLEFT..HTBOTTOMRIGHT when the point is on a border (6 px), else 0.
+            int Edge(Point p)
+            {
+                int b = S(6), w = ClientSize.Width, h = ClientSize.Height;
+                bool l = p.X < b, r = p.X >= w - b, t = p.Y < b, d = p.Y >= h - b;
+                if (t && l) return 13; if (t && r) return 14; if (d && l) return 16; if (d && r) return 17;
+                if (l) return 10; if (r) return 11; if (t) return 12; if (d) return 15;
+                return 0;
             }
 
             void KeepOnTop()
@@ -600,9 +634,31 @@ namespace Jeannot
                 base.OnMouseMove(e);
                 int h = rMin.Contains(e.Location) ? 1 : rClose.Contains(e.Location) ? 2 : (!pTeach && rLink.Contains(e.Location)) ? 3 : 0;
                 if (h != hover) { hover = h; Cursor = h == 3 ? Cursors.Hand : Cursors.Default; Invalidate(); }
+                ShowFullText(e.Location);
             }
 
-            protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); if (hover != 0) { hover = 0; Invalidate(); } }
+            /// Tooltip with the whole line when the mouse is on a line drawn cut with "…".
+            void ShowFullText(Point p)
+            {
+                int zone = -1; string full = null; Font f = null; Rectangle r = Rectangle.Empty;
+                if (TaskRect().Contains(p)) { zone = 0; full = pTask; f = fTask; r = TaskRect(); }
+                else if (!pTeach && StepRect().Contains(p)) { zone = 1; full = pStep; f = fBody; r = StepRect(); }
+                else if (InfoRect().Contains(p)) { zone = 2; full = pInfo; f = fSmall; r = InfoRect(); }
+                else if (!pTeach && NoteRect().Contains(p)) { zone = 3; full = pNote; f = fSmall; r = NoteRect(); }
+                bool cut = full != null && TextRenderer.MeasureText(full, f, Size.Empty, TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix).Width > r.Width;
+                if (!cut) zone = -1;
+                if (zone == tipZone) return;
+                tipZone = zone;
+                if (zone < 0) tipText.Hide(this);
+                else tipText.Show(full, this, p.X + S(12), r.Bottom + S(2), 30000);
+            }
+
+            protected override void OnMouseLeave(EventArgs e)
+            {
+                base.OnMouseLeave(e);
+                if (tipZone >= 0) { tipZone = -1; tipText.Hide(this); }
+                if (hover != 0) { hover = 0; Invalidate(); }
+            }
 
             protected override void OnMouseUp(MouseEventArgs e)
             {
@@ -678,12 +734,12 @@ namespace Jeannot
             void Refresh_(bool force)
             {
                 var now = DateTime.UtcNow;
-                bool want, teach, asked, stopping, finished, idle, invisible, noSteps;
+                bool want, teach, asked, stopping, finished, idle, noSteps;
                 DateTime key;
                 int tState; long tValue;
                 lock (Lock)
                 {
-                    teach = teaching; asked = teachAsked; stopping = stopRequested; finished = done; invisible = hidden > 0;
+                    teach = teaching; asked = teachAsked; stopping = stopRequested; finished = done;
                     bool toolLong = tool != null && (now - toolStart).TotalSeconds >= 3;
                     bool shownNote = note != null && (now - lastActivity).TotalSeconds < 10;
                     if (force) dismissed = false;
@@ -719,6 +775,7 @@ namespace Jeannot
                     tState = teach ? TBPF_PAUSED : stopping ? TBPF_PAUSED : (pMarquee && task != null) ? TBPF_INDETERMINATE : task != null ? TBPF_NORMAL : TBPF_NOPROGRESS;
                     tValue = (long)Math.Round(pFrac * 1000);
                 }
+                pHist = extraH > 0 ? TaskLog.Recent(80) : new List<TaskLog.Ev>();
                 Text = pTask.Length > 0 && pTask != "Jeannot · SOLIDWORKS" ? "Jeannot · " + pTask : "Jeannot";
                 tNote.Visible = teach;
                 bDone.Visible = teach; bCancel.Visible = teach;
@@ -752,8 +809,6 @@ namespace Jeannot
                     else if (!wantMin && iconic && autoMinimized) RestoreQuietly();
                     KeepOnTop();
                 }
-                double op = invisible ? 0.0 : 1.0;
-                if (Opacity != op) Opacity = op;            // screenshots: invisible but keeps its taskbar button
                 UpdateTaskbar(tState, tValue);
                 Invalidate();
             }
@@ -788,6 +843,12 @@ namespace Jeannot
                     if (File.Exists(PosFile))
                     {
                         var parts = File.ReadAllText(PosFile).Split(',');
+                        if (parts.Length >= 4)
+                        {
+                            lw = Math.Max(LWMin, Math.Min(LWMax, int.Parse(parts[2])));
+                            extraH = Math.Max(0, Math.Min(LExtraMax, int.Parse(parts[3])));
+                            LayoutControls();
+                        }
                         var p = new Point(int.Parse(parts[0]), int.Parse(parts[1]));
                         if (Screen.AllScreens.Any(sc => sc.WorkingArea.Contains(new Rectangle(p, new Size(Math.Min(Width, 40), Math.Min(Height, 40)))))) { Location = p; return; }
                     }
@@ -813,7 +874,7 @@ namespace Jeannot
             void SavePosition()
             {
                 if (IsIconic(Handle)) return;
-                try { File.WriteAllText(PosFile, Location.X + "," + Location.Y); } catch { }
+                try { File.WriteAllText(PosFile, Location.X + "," + Location.Y + "," + lw + "," + extraH); } catch { }
             }
 
             // -------------------------------------------------------------- painting
@@ -827,7 +888,7 @@ namespace Jeannot
                 // title bar
                 using (var b = new SolidBrush(CTitle)) g.FillRectangle(b, 0, 0, w, S(LTitle));
                 if (appIcon != null) g.DrawIcon(appIcon, new Rectangle(S(10), S(7), S(14), S(14)));
-                TextRenderer.DrawText(g, "Jeannot · SOLIDWORKS", fTitle, new Rectangle(S(30), 0, S(LW - 100), S(LTitle)), CDim, one);
+                TextRenderer.DrawText(g, "Jeannot · SOLIDWORKS", fTitle, new Rectangle(S(30), 0, S(lw - 100), S(LTitle)), CDim, one);
                 if (hover == 1) using (var b = new SolidBrush(CHover)) g.FillRectangle(b, rMin);
                 if (hover == 2) using (var b = new SolidBrush(CClose)) g.FillRectangle(b, rClose);
                 using (var pen = new Pen(hover == 1 ? CFg : CDim, Math.Max(1f, s)))
@@ -843,18 +904,18 @@ namespace Jeannot
 
                 // status dot + task
                 using (var b = new SolidBrush(pDot)) g.FillEllipse(b, S(12), S(42), S(8), S(8));
-                TextRenderer.DrawText(g, pTask, fTask, new Rectangle(S(26), S(34), S(LW - 38), S(24)), CFg, one);
+                TextRenderer.DrawText(g, pTask, fTask, TaskRect(), CFg, one);
 
                 if (pTeach)
                 {
-                    TextRenderer.DrawText(g, pReq, fBody, new Rectangle(S(12), S(60), S(LW - 24), S(34)), Color.FromArgb(200, 200, 200),
+                    TextRenderer.DrawText(g, pReq, fBody, new Rectangle(S(12), S(60), S(lw - 24), S(34)), Color.FromArgb(200, 200, 200),
                         TextFormatFlags.WordBreak | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
-                    TextRenderer.DrawText(g, pInfo, fSmall, new Rectangle(S(12), S(94), S(LW - 24), S(18)), CDim, one);
+                    TextRenderer.DrawText(g, pInfo, fSmall, new Rectangle(S(12), S(94), S(lw - 24), S(18)), CDim, one);
                 }
                 else
                 {
-                    TextRenderer.DrawText(g, pStep, fBody, new Rectangle(S(12), S(60), S(LW - 24 - (pPct.Length > 0 ? 44 : 0)), S(20)), Color.FromArgb(200, 200, 200), one);
-                    if (pPct.Length > 0) TextRenderer.DrawText(g, pPct, fBody, new Rectangle(S(LW - 56), S(60), S(44), S(20)), CFg, one | TextFormatFlags.Right);
+                    TextRenderer.DrawText(g, pStep, fBody, StepRect(), Color.FromArgb(200, 200, 200), one);
+                    if (pPct.Length > 0) TextRenderer.DrawText(g, pPct, fBody, new Rectangle(S(lw - 56), S(60), S(44), S(20)), CFg, one | TextFormatFlags.Right);
                     // progress bar
                     var bar = BarRect();
                     using (var b = new SolidBrush(CTrack)) using (var p = Rounded(bar, bar.Height / 2f)) g.FillPath(b, p);
@@ -869,14 +930,46 @@ namespace Jeannot
                         var fill = new RectangleF(bar.X, bar.Y, Math.Max(bar.Height, (float)(bar.Width * pFrac)), bar.Height);
                         using (var b = new SolidBrush(pBar)) using (var p = Rounded(fill, bar.Height / 2f)) g.FillPath(b, p);
                     }
-                    TextRenderer.DrawText(g, pInfo, fSmall, new Rectangle(S(12), S(94), S(LW - 24), S(18)), CDim, one);
-                    if (pNote.Length > 0) TextRenderer.DrawText(g, pNote, fSmall, new Rectangle(S(12), S(110), S(LW - 24), S(18)), CNote, one);
+                    TextRenderer.DrawText(g, pInfo, fSmall, InfoRect(), CDim, one);
+                    if (pNote.Length > 0) TextRenderer.DrawText(g, pNote, fSmall, NoteRect(), CNote, one);
                     TextRenderer.DrawText(g, pFinished ? L("Ver informe ↗", "View report ↗") : L("Opinar ↗", "Feedback ↗"), pFinished ? fBody : fSmall, rLink, hover == 3 ? CFg : (pFinished ? CAccent : CDim),
                         TextFormatFlags.SingleLine | TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
                 }
+                if (extraH > 0) DrawHistory(g);
                 // 1 px border
                 using (var pen = new Pen(CBorder)) g.DrawRectangle(pen, 0, 0, w - 1, h - 1);
             }
+
+            /// Newest first: steps, every tool call with its time, notices and errors, each with its whole text (wrapped).
+            void DrawHistory(Graphics g)
+            {
+                var r = HistRect();
+                if (r.Height < S(16)) return;
+                using (var pen = new Pen(CBorder)) g.DrawLine(pen, r.Left, r.Top - S(4), r.Right, r.Top - S(4));
+                const TextFormatFlags wrap = TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix | TextFormatFlags.TextBoxControl;
+                int y = r.Top, tw = S(52);
+                if (pHist.Count == 0) { TextRenderer.DrawText(g, L("Sin actividad todavía.", "No activity yet."), fSmall, r, CDim, wrap); return; }
+                foreach (var e in pHist)
+                {
+                    string t; Color c = Color.FromArgb(200, 200, 200);
+                    switch (e.Kind)
+                    {
+                        case "step": t = L("Paso ", "Step ") + e.Step + (string.IsNullOrEmpty(e.Name) ? "" : ": " + e.Name); c = CFg; break;
+                        case "tool": t = e.Name + (string.IsNullOrEmpty(e.Detail) ? "" : " · " + e.Detail) + " · " + Secs(e.Secs); c = e.Err ? CStopText : CDim; break;
+                        case "stop": t = e.Name; c = CAmber; break;
+                        case "learn": t = L("Receta aprendida: ", "Recipe learned: ") + e.Name; c = CGreen; break;
+                        default: t = e.Name + (string.IsNullOrEmpty(e.Detail) ? "" : " · " + e.Detail); c = CNote; break;
+                    }
+                    var size = TextRenderer.MeasureText(g, t, fSmall, new Size(r.Width - tw, int.MaxValue), wrap);
+                    if (y + Math.Min(size.Height, S(15)) > r.Bottom) break;
+                    var line = new Rectangle(r.Left + tw, y, r.Width - tw, Math.Min(size.Height, r.Bottom - y));
+                    TextRenderer.DrawText(g, e.T.ToLocalTime().ToString("HH:mm:ss"), fSmall, new Rectangle(r.Left, y, tw, S(15)), CDim, TextFormatFlags.NoPrefix);
+                    TextRenderer.DrawText(g, t, fSmall, line, c, wrap | TextFormatFlags.EndEllipsis);
+                    y += size.Height + S(2);
+                }
+            }
+
+            static string Secs(double v) { return v < 1 ? "<1 s" : v < 60 ? Math.Round(v) + " s" : (int)(v / 60) + " min " + (int)(v % 60) + " s"; }
 
             [StructLayout(LayoutKind.Sequential)] struct RECT { public int Left, Top, Right, Bottom; }
             [StructLayout(LayoutKind.Sequential)] struct FLASHWINFO { public uint cbSize; public IntPtr hwnd; public uint dwFlags; public uint uCount; public uint dwTimeout; }

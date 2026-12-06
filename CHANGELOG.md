@@ -25,6 +25,10 @@ Fixes and checks found while testing on SOLIDWORKS 2026 (Spanish UI), and a rede
   compact design, sharp at any scaling. No tray icon. It waits for OK at the end and links to an HTML task report
   (`%LOCALAPPDATA%\jeannot\reports\`). `--progress-demo` shows it with sample data.
   A step after Stop resumes the same task; the time left keeps the agent's estimate until half the steps are timed.
+  Resizable from any edge; a line cut with an ellipsis shows whole on mouse over; a taller window shows the history (steps,
+  every tool call, notices, errors). `sw_view` captures no longer hide it (`SaveBMP` renders off screen). Reports show the
+  agent time between calls, keep a copy of the latest as `ultimo.html` / `latest.html`, and go to `%JEANNOT_REPORTS%` when set
+  (the tests use it).
 - **Files:** `close all` names the documents whose changes were discarded; `activate` says `[read-only]` and warns when
   a reference of a read-only assembly is writable.
 ## 0.2.0 — 2026-12-04

@@ -1,6 +1,7 @@
 // Task log and report: everything that happened during one sw_progress task (steps, tool calls with their time and result,
 // errors, answered dialogs, demonstrations, recipes learned), written as a self-contained HTML page the user opens from the
-// progress window when the task ends. Reports go to <data dir>\reports; nothing is sent anywhere.
+// progress window when the task ends. Reports go to <data dir>\reports (or %JEANNOT_REPORTS%, used by the tests), with a copy
+// of the latest one as ultimo.html / latest.html; nothing is sent anywhere.
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -40,6 +41,12 @@ namespace Jeannot
         static void Add(Ev e)
         {
             lock (Lock) { if (Events.Count < MaxEvents) Events.Add(e); }
+        }
+
+        /// The last events (newest first), for the history in the progress window.
+        public static List<Ev> Recent(int n)
+        {
+            lock (Lock) return Events.Where(e => e.Kind != "done").Reverse().Take(n).ToList();
         }
 
         public static void Step(int n, string text, DateTime now) { Add(new Ev { T = now, Kind = "step", Step = n, Name = text ?? "" }); }
@@ -97,7 +104,18 @@ namespace Jeannot
         }
 
         // ------------------------------------------------------------------ report
-        static string Folder { get { var d = Path.Combine(Config.DataDir, "reports"); Directory.CreateDirectory(d); return d; } }
+        static string Folder
+        {
+            get
+            {
+                var env = System.Environment.GetEnvironmentVariable("JEANNOT_REPORTS");
+                var d = string.IsNullOrWhiteSpace(env) ? Path.Combine(Config.DataDir, "reports") : env.Trim();
+                Directory.CreateDirectory(d); return d;
+            }
+        }
+
+        /// Fixed name of the copy of the latest report, so the user always finds it in the same place.
+        public static string LatestName { get { return L("ultimo.html", "latest.html"); } }
 
         /// Writes (or rewrites) the report of the current task and returns its path; null when there is no task.
         public static string Write(string outcome, DateTime? end, int totalSteps)
@@ -110,7 +128,9 @@ namespace Jeannot
             }
             var t1 = end ?? DateTime.UtcNow;
             var path = Path.Combine(Folder, t0.ToLocalTime().ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + " " + Slug(title) + ".html");
-            File.WriteAllText(path, Html(title, t0, t1, outcome, totalSteps, ev), new UTF8Encoding(false));
+            var html = Html(title, t0, t1, outcome, totalSteps, ev);
+            File.WriteAllText(path, html, new UTF8Encoding(false));
+            try { File.WriteAllText(Path.Combine(Folder, LatestName), html, new UTF8Encoding(false)); } catch (IOException) { }   // locked by a viewer: the dated one is written anyway
             return path;
         }
 
@@ -171,10 +191,14 @@ namespace Jeannot
             Card(sb, steps.Count + (totalSteps > 0 ? " / " + totalSteps : ""), L("pasos", "steps"));
             Card(sb, tools.Count.ToString(CultureInfo.InvariantCulture), L("llamadas a herramientas", "tool calls"));
             Card(sb, Dur(toolTime), L("tiempo en herramientas", "time in tools"));
+            Card(sb, Dur(Math.Max(0, (t1 - t0).TotalSeconds - toolTime)), L("tiempo del agente entre llamadas", "agent time between calls"));
             Card(sb, errors.Count.ToString(CultureInfo.InvariantCulture), L("errores", "errors"), errors.Count > 0);
             Card(sb, notes.Count.ToString(CultureInfo.InvariantCulture), L("diálogos y avisos", "dialogs and notices"));
             Card(sb, learned.Count.ToString(CultureInfo.InvariantCulture), L("recetas aprendidas", "recipes learned"));
-            sb.Append("</div>");
+            sb.Append("</div><p class=\"dim\">").Append(H(L(
+                "Tiempo en herramientas: lo que tardó SOLIDWORKS (u otra herramienta) en responder. Tiempo del agente: el resto, en que el agente lee, piensa y escribe scripts, código o informes entre una llamada y la siguiente.",
+                "Time in tools: how long SOLIDWORKS (or another tool) took to answer. Agent time: the rest, when the agent reads, thinks and writes scripts, code or reports between calls.")))
+              .Append("</p>");
 
             if (steps.Count > 0)
             {

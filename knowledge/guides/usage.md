@@ -40,11 +40,17 @@ The user sees a small window in the corner of the screen. For any job of more th
   the window blends it with the measured step times);
 - each step: `sw_progress {"step":4,"text":"Gussets and end caps"}` (text in the user's language, one short line);
 - end: `sw_progress {"done":true}`.
+**One task per user request:** start it when the user asks for something and send `done` only when you answer them, with
+the work outside SOLIDWORKS included (code, tests, reports) as steps. Several tasks for one request mean several reports the
+user has to find; work after `done` is in none.
 Between those calls the window also shows the tool that is running and any dialog the guard answered.
 The window has a taskbar button (with the progress in it) and stays on top without taking the focus; the user can minimize
-and restore it. At the end it waits for the user's **OK** (it never closes by itself: they may be away) and links to the
-**task report**, an HTML page under `%LOCALAPPDATA%\jeannot\reports\` with the steps and their times, every tool call, errors,
-answered dialogs, demonstrations and recipes learned. `done` returns the report path: give it to the user in your summary.
+and restore it, resize it from any edge (a line cut with "…" shows whole on mouse over), and make it taller (or use its
+right-click menu) to see the **history**: every step, tool call, notice and error, newest first. `sw_view` captures never
+hide it. At the end it waits for the user's **OK** (it never closes by itself: they may be away) and links to the
+**task report**, an HTML page under `%LOCALAPPDATA%\jeannot\reports\` (the latest also as `ultimo.html` / `latest.html`)
+with the steps and their times, time in tools and agent time between calls, every tool call, errors, answered dialogs,
+demonstrations and recipes learned. `done` returns the report path: give it to the user in your summary.
 `jeannot.exe --progress-demo` shows the window with sample data.
 
 **Stop.** If a call answers `STOPPED: …`, the user pressed Stop: that call did not run. Do not retry; tell the user what is done

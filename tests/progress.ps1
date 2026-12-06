@@ -10,11 +10,16 @@ public static class JW {
   [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
   [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr h, int m, IntPtr w, IntPtr l);
+  [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr a, int x, int y, int cx, int cy, uint f);
   [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; } }
 "@
 $psi = New-Object System.Diagnostics.ProcessStartInfo $Exe
 $psi.UseShellExecute = $false; $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
 $psi.StandardOutputEncoding = [Text.Encoding]::UTF8
+# Reports of this test go to a temporary folder, not to the user's reports.
+$reports = Join-Path ([IO.Path]::GetTempPath()) ("jeannot-test-reports-" + [Guid]::NewGuid().ToString("N"))
+$psi.EnvironmentVariables["JEANNOT_REPORTS"] = $reports
 $p = [Diagnostics.Process]::Start($psi)
 $script:id = 0
 $fail = 0
@@ -82,6 +87,16 @@ Check "stays minimized while the task advances" ([JW]::IsIconic($h)) ""
 Start-Sleep -Milliseconds 800
 Check "restores on screen" ((-not [JW]::IsIconic($h)) -and (On-Screen $h)) ""
 
+"== resizable (texts cut with an ellipsis can be read)"
+$r = New-Object JW+RECT; [JW]::GetWindowRect($h, [ref]$r) | Out-Null
+$pt = [IntPtr](((($r.T + 60) -band 0xFFFF) -shl 16) -bor (($r.L + 2) -band 0xFFFF))
+Check "left border is a resize border (HTLEFT)" ([JW]::SendMessage($h, 0x84, [IntPtr]::Zero, $pt).ToInt32() -eq 10) ""
+$w0 = $r.R - $r.L; $h0 = $r.B - $r.T
+[JW]::SetWindowPos($h, [IntPtr]::Zero, $r.L - 200, $r.T - 150, $w0 + 200, $h0 + 150, 0x0014) | Out-Null     # NOZORDER|NOACTIVATE
+Start-Sleep -Milliseconds 1500                                               # one refresh tick: the layout must keep the user's size
+$r2 = New-Object JW+RECT; [JW]::GetWindowRect($h, [ref]$r2) | Out-Null
+Check "keeps a size given by the user (wider, taller for the history)" ([Math]::Abs(($r2.R - $r2.L) - ($w0 + 200)) -le 3 -and [Math]::Abs(($r2.B - $r2.T) - ($h0 + 150)) -le 3) ("{0}x{1} -> {2}x{3}" -f $w0, $h0, ($r2.R - $r2.L), ($r2.B - $r2.T))
+
 "== stop"
 Check "Stop button pressed" (Press 0) ""
 Start-Sleep -Milliseconds 300
@@ -111,6 +126,10 @@ $o = Call "sw_docs_search" '{"query":"extrude","n":1}'
 Check "next call carries the [teach] block" ($o -match "\[teach\]") $o
 $o = Call "sw_progress" '{"done":true}'
 Check "done returns the task report" ($o -match "Report for the user: (.+\.html)" -and (Test-Path $Matches[1])) $o
+$report = $Matches[1]
+Check "report goes to JEANNOT_REPORTS" ($report.StartsWith($reports)) $report
+Check "report shows the agent time between calls" ((Get-Content $report -Raw -Encoding UTF8) -match "tiempo del agente|agent time") ""
+Check "copy of the latest report" ((Test-Path (Join-Path $reports "ultimo.html")) -or (Test-Path (Join-Path $reports "latest.html"))) ""
 
 "== finished: waits for OK"
 Start-Sleep -Seconds 2
@@ -121,4 +140,5 @@ Start-Sleep -Milliseconds 800
 Check "OK hides it" (-not [JW]::IsWindowVisible($h)) ""
 
 $p.StandardInput.Close(); $p.WaitForExit(5000) | Out-Null
+Remove-Item $reports -Recurse -Force -ErrorAction SilentlyContinue
 if ($fail) { "$fail failure(s)"; exit 1 } else { "all passed" }
