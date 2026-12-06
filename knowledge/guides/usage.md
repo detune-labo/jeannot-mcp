@@ -47,7 +47,10 @@ Between those calls the window also shows the tool that is running and any dialo
 The window has a taskbar button (with the progress in it) and never takes the focus. It is a normal window (it comes to the
 front when a task starts, then other windows may cover it; "Always on top" in its menu (the ⋯ button in its title bar, or a right click anywhere on it) keeps it above). The user
 can minimize and restore it, resize it from any edge (a line cut with "…" shows whole on mouse over), and make it taller (or use its
-right-click menu) to see the **history**: every step, tool call, notice and error, newest first. `sw_view` captures never
+right-click menu) to see the **history**: each step (newest first) with the Jeannot tool calls, notices and errors
+that came during it. The window and the report only see Jeannot: work done with other tools (editing files, building,
+tests, git) shows only through the steps you announce, and a finished step without Jeannot tools is marked "outside
+SOLIDWORKS". So announce that work as steps too. `sw_view` captures never
 hide it. At the end it waits for the user's **OK** (it never closes by itself: they may be away) and links to the
 **task report**, an HTML page under `%LOCALAPPDATA%\jeannot\reports\` (the latest also as `ultimo.html` / `latest.html`)
 with the steps and their times, time in tools and agent time between calls, every tool call, errors, answered dialogs,

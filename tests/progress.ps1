@@ -94,17 +94,18 @@ Check "restores on screen" ((-not [JW]::IsIconic($h)) -and (On-Screen $h)) ""
 
 "== resizable (texts cut with an ellipsis can be read)"
 # Drag the left edge the way a mouse does: button down on the edge, cursor moved, button up (the window reads the cursor).
+# SendMessage, not PostMessage: each message is handled before the cursor moves again (a fresh exe can start slowly).
 $r = New-Object JW+RECT; [JW]::GetWindowRect($h, [ref]$r) | Out-Null
 $w0 = $r.R - $r.L; $h0 = $r.B - $r.T
 $saved = [Windows.Forms.Cursor]::Position
 $lp = [IntPtr]((60 -shl 16) -bor 2)                                         # client point (2, 60): on the left edge
 [JW]::SetCursorPos($r.L + 2, $r.T + 60) | Out-Null
-[JW]::PostMessage($h, 0x201, [IntPtr]1, $lp) | Out-Null                     # WM_LBUTTONDOWN
+[JW]::SendMessage($h, 0x201, [IntPtr]1, $lp) | Out-Null                     # WM_LBUTTONDOWN
 Start-Sleep -Milliseconds 200
 [JW]::SetCursorPos($r.L - 148, $r.T + 60) | Out-Null
-[JW]::PostMessage($h, 0x200, [IntPtr]1, $lp) | Out-Null                     # WM_MOUSEMOVE
+[JW]::SendMessage($h, 0x200, [IntPtr]1, $lp) | Out-Null                     # WM_MOUSEMOVE
 Start-Sleep -Milliseconds 200
-[JW]::PostMessage($h, 0x202, [IntPtr]::Zero, $lp) | Out-Null                # WM_LBUTTONUP
+[JW]::SendMessage($h, 0x202, [IntPtr]::Zero, $lp) | Out-Null                # WM_LBUTTONUP
 Start-Sleep -Milliseconds 300
 [Windows.Forms.Cursor]::Position = $saved
 $r1 = New-Object JW+RECT; [JW]::GetWindowRect($h, [ref]$r1) | Out-Null

@@ -1062,32 +1062,75 @@ namespace Jeannot
             }
 
             /// Newest first: steps, every tool call with its time, notices and errors, each with its whole text (wrapped).
+            /// The history, one group per step (newest step first): the step, then what ran during it, indented and dimmer,
+            /// in the order it happened. A finished step without Jeannot tools says so: that work was done outside SOLIDWORKS.
             void DrawHistory(Graphics g)
             {
                 var r = HistRect();
                 if (r.Height < S(16)) return;
                 using (var pen = new Pen(CBorder)) g.DrawLine(pen, r.Left, r.Top - S(4), r.Right, r.Top - S(4));
-                const TextFormatFlags wrap = TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix | TextFormatFlags.TextBoxControl;
-                int y = r.Top, tw = S(52);
-                if (pHist.Count == 0) { TextRenderer.DrawText(g, L("Sin actividad todavía.", "No activity yet."), fSmall, r, CDim, wrap); return; }
-                foreach (var e in pHist)
+                if (pHist.Count == 0) { TextRenderer.DrawText(g, L("Sin actividad todavía.", "No activity yet."), fSmall, r, CDim, HistWrap); return; }
+
+                var groups = new List<List<TaskLog.Ev>>();
+                List<TaskLog.Ev> cur = null;
+                for (int i = pHist.Count - 1; i >= 0; i--)          // pHist is newest first
                 {
-                    string t; Color c = Color.FromArgb(200, 200, 200);
-                    switch (e.Kind)
-                    {
-                        case "step": t = L("Paso ", "Step ") + e.Step + (string.IsNullOrEmpty(e.Name) ? "" : ": " + e.Name); c = CFg; break;
-                        case "tool": t = e.Name + (string.IsNullOrEmpty(e.Detail) ? "" : " · " + e.Detail) + " · " + Secs(e.Secs); c = e.Err ? CStopText : CDim; break;
-                        case "stop": t = e.Name; c = CAmber; break;
-                        case "learn": t = L("Receta aprendida: ", "Recipe learned: ") + e.Name; c = CGreen; break;
-                        default: t = e.Name + (string.IsNullOrEmpty(e.Detail) ? "" : " · " + e.Detail); c = CNote; break;
-                    }
-                    var size = TextRenderer.MeasureText(g, t, fSmall, new Size(r.Width - tw, int.MaxValue), wrap);
-                    if (y + Math.Min(size.Height, S(15)) > r.Bottom) break;
-                    var line = new Rectangle(r.Left + tw, y, r.Width - tw, Math.Min(size.Height, r.Bottom - y));
-                    TextRenderer.DrawText(g, e.T.ToLocalTime().ToString("HH:mm:ss"), fSmall, new Rectangle(r.Left, y, tw, S(15)), CDim, TextFormatFlags.NoPrefix);
-                    TextRenderer.DrawText(g, t, fSmall, line, c, wrap | TextFormatFlags.EndEllipsis);
-                    y += size.Height + S(2);
+                    var e = pHist[i];
+                    if (e.Kind == "step" || cur == null) { cur = new List<TaskLog.Ev>(); groups.Add(cur); }
+                    cur.Add(e);
                 }
+                int y = r.Top;
+                for (int gi = groups.Count - 1; gi >= 0; gi--)
+                {
+                    var grp = groups[gi];
+                    bool hasStep = grp[0].Kind == "step";
+                    bool finishedStep = gi < groups.Count - 1 || pFinished;
+                    int tools = grp.Count(e => e.Kind == "tool");
+                    string head = hasStep
+                        ? L("Paso ", "Step ") + grp[0].Step + (string.IsNullOrEmpty(grp[0].Name) ? "" : ": " + grp[0].Name)
+                        : L("Antes del primer paso", "Before the first step");
+                    string tail = hasStep && finishedStep && tools == 0 ? L(" · fuera de SOLIDWORKS", " · outside SOLIDWORKS") : "";
+                    if (!HistLine(g, r, ref y, 0, grp[0].T, head, tail, hasStep ? CFg : CDim)) return;
+                    for (int i = hasStep ? 1 : 0; i < grp.Count; i++)
+                    {
+                        var e = grp[i]; string t; Color c;
+                        switch (e.Kind)
+                        {
+                            case "tool": t = e.Name + (string.IsNullOrEmpty(e.Detail) ? "" : " · " + e.Detail) + " · " + Secs(e.Secs); c = e.Err ? CStopText : CDim; break;
+                            case "stop": t = e.Name; c = CAmber; break;
+                            case "learn": t = L("Receta aprendida: ", "Recipe learned: ") + e.Name; c = CGreen; break;
+                            default: t = e.Name + (string.IsNullOrEmpty(e.Detail) ? "" : " · " + e.Detail); c = CNote; break;
+                        }
+                        if (!HistLine(g, r, ref y, S(12), e.T, t, "", c)) return;
+                    }
+                    y += S(3);                                      // a little air between steps
+                }
+            }
+
+            const TextFormatFlags HistWrap = TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix | TextFormatFlags.TextBoxControl;
+
+            /// One history line: the time, then the text (wrapped) with an optional dim tail. False when the area is full.
+            bool HistLine(Graphics g, Rectangle r, ref int y, int indent, DateTime t, string text, string tail, Color c)
+            {
+                int tw = S(52), x = r.Left + tw + indent, w = r.Width - tw - indent;
+                var size = TextRenderer.MeasureText(g, text + tail, fSmall, new Size(w, int.MaxValue), HistWrap);
+                if (y + Math.Min(size.Height, S(15)) > r.Bottom) return false;
+                TextRenderer.DrawText(g, t.ToLocalTime().ToString("HH:mm:ss"), fSmall, new Rectangle(r.Left, y, tw, S(15)), CDim, TextFormatFlags.NoPrefix);
+                var box = new Rectangle(x, y, w, Math.Min(size.Height, r.Bottom - y));
+                if (tail.Length == 0) TextRenderer.DrawText(g, text, fSmall, box, c, HistWrap | TextFormatFlags.EndEllipsis);
+                else
+                {
+                    var one = TextRenderer.MeasureText(g, text + tail, fSmall, new Size(int.MaxValue, int.MaxValue), TextFormatFlags.NoPrefix);
+                    if (one.Width <= w)                             // fits on one line: the tail in grey after the text
+                    {
+                        int tx = TextRenderer.MeasureText(g, text, fSmall, new Size(int.MaxValue, int.MaxValue), TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding).Width;
+                        TextRenderer.DrawText(g, text, fSmall, new Point(x, y), c, TextFormatFlags.NoPrefix);
+                        TextRenderer.DrawText(g, tail, fSmall, new Point(x + tx + S(4), y), CDim, TextFormatFlags.NoPrefix);
+                    }
+                    else TextRenderer.DrawText(g, text + tail, fSmall, box, c, HistWrap | TextFormatFlags.EndEllipsis);
+                }
+                y += size.Height + S(2);
+                return true;
             }
 
             static string Secs(double v) { return v < 1 ? "<1 s" : v < 60 ? Math.Round(v) + " s" : (int)(v / 60) + " min " + (int)(v % 60) + " s"; }
