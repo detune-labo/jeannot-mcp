@@ -7,3 +7,4 @@
 *.exe  binary
 *.png  binary
 *.zip  binary
+*.ico  binary
