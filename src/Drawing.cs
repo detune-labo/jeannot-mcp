@@ -58,7 +58,8 @@ namespace Jeannot
                 case "balloons": return Balloons(doc, dwg, a);
                 case "title": return Title(doc, dwg, a);
                 case "black": return Black(doc, dwg);
-                default: return Result.Fail("action: new | views | projected | move | scale | list | section | nohatch | annotations | arrange | centermarks | axis | datum | frame | bom | balloons | title | black");
+                case "note": return Note(doc, dwg, a);
+                default: return Result.Fail("action: new | views | projected | move | scale | list | section | nohatch | annotations | arrange | centermarks | axis | datum | frame | bom | balloons | title | black | note");
             }
         }
 
@@ -388,13 +389,15 @@ namespace Jeannot
                             if (av.AnnotationCount == 0) continue;
                             var r = (double[])av.GetViewRotation();
                             sb.Append("  " + Path.GetFileName(m.GetPathName()) + " annotation view " + k + ": " + av.AnnotationCount + " annotation(s), looks along " + Axis(r[2], r[5], r[8])
-                                + (views.Any(v => SameRot(Rot(v), r)) ? " (a drawing view has its rotation)" : ", rotation " + string.Join(" ", r.Take(9).Select(F)) + ": no drawing view has it") + "\n");
+                                + ", rotation " + string.Join(" ", r.Take(9).Select(F)) + "\n");
                         }
                     }
                     foreach (var v in Views(dwg)) sb.Append("  drawing view '" + v.Name + "' looks along " + Direction(v) + ", rotation " + string.Join(" ", Rot(v).Select(F)) + "\n");
-                    sb.Append("  A DimXpert annotation comes only into a drawing view with exactly the rotation of its annotation view (also\n"
-                        + "  the in-plane turn). When none has it: dimension the drawing with source=model (model dimensions) and put datums\n"
-                        + "  and frames on the drawing (action datum / frame); the tolerances stay in the model (guide/usage, sw_drawing).\n");
+                    sb.Append("  A DimXpert annotation comes only into a drawing view that looks at the model as its annotation view does.\n"
+                        + "  A section takes them only on one side of its parent: if a section got none, place it on the other side\n"
+                        + "  (first angle: a section of a view along the axis goes to its left) or use flip:true; the reported rotations\n"
+                        + "  can be equal for both sides. Otherwise dimension with source=model and put datums and frames on the drawing\n"
+                        + "  (action datum / frame); the tolerances stay in the model (guide/usage, sw_drawing).\n");
                 }
             }
             doc.EditRebuild3();
@@ -557,10 +560,28 @@ namespace Jeannot
             doc.Extension.SelectByID2(v.Name, "DRAWINGVIEW", 0, 0, 0, false, 0, null, 0);
             var opt = dwg.CreateAutoBalloonOptions();
             opt.IgnoreMultiple = true;           // one balloon per component, not per instance
+            // the defaults ballooned only 3 of 12 parts of a section (the fasteners): leaders on faces and a square
+            // layout around the view balloon every part (verified on SOLIDWORKS 2026)
+            opt.LeaderAttachmentToFaces = !Bool(a, "edges", false);
+            string lay = (Str(a, "layout") ?? "square").ToLowerInvariant();
+            opt.Layout = lay == "circle" ? (int)swBalloonLayoutType_e.swDetailingBalloonLayout_Circle
+                : lay == "top" ? (int)swBalloonLayoutType_e.swDetailingBalloonLayout_Top
+                : lay == "bottom" ? (int)swBalloonLayoutType_e.swDetailingBalloonLayout_Bottom
+                : lay == "right" ? (int)swBalloonLayoutType_e.swDetailingBalloonLayout_Right
+                : lay == "left" ? (int)swBalloonLayoutType_e.swDetailingBalloonLayout_Left
+                : (int)swBalloonLayoutType_e.swDetailingBalloonLayout_Square;
             var made = dwg.AutoBalloon5(opt) as object[];
             doc.ClearSelection2(true);
             Redraw(doc);
-            return Result.Text((made == null ? 0 : made.Length) + " balloon(s) in " + v.Name + " (one per part, numbered as the BOM)\n" + Dangling(dwg));
+            int n = made == null ? 0 : made.Length;
+            // compare with the parts list: a part without a balloon is told
+            int rows = 0;
+            var bom = (doc.Extension.GetAnnotations() as object[] ?? new object[0]).Cast<Annotation>()
+                .Select(x => x.GetSpecificAnnotation() as TableAnnotation).FirstOrDefault(t => t != null && t.Type == (int)swTableAnnotationType_e.swTableAnnotation_BillOfMaterials);
+            if (bom != null) rows = bom.RowCount - 1;     // one header row
+            return Result.Text(n + " balloon(s) in " + v.Name + " (one per part, numbered as the BOM)"
+                + (rows > n ? "; the BOM has " + rows + " rows: the other parts are not visible in this view (balloon them in another view)" : "")
+                + "\n" + Dangling(dwg));
         }
 
         /// Properties of the drawing (the title block's $PRP links) and what each linked field of the format shows now.
@@ -596,9 +617,32 @@ namespace Jeannot
         }
 
         /// Every annotation of the sheet in black (DimXpert imports come in their own colour).
+        /// A note on the sheet (general notes, material…): text with \n for new lines, at = its top left corner in sheet mm.
+        static Result Note(ModelDoc2 doc, DrawingDoc dwg, Dictionary<string, object> a)
+        {
+            var text = Str(a, "text");
+            if (string.IsNullOrEmpty(text)) return Result.Fail("note needs text (\\n for new lines) and at:[x,y] (top left, sheet mm)");
+            var at = Point(a, "at");
+            dwg.EditSheet();
+            doc.ClearSelection2(true);
+            var n = doc.InsertNote(text) as Note;
+            if (n == null) return Result.Fail("the note was not inserted");
+            var an = (Annotation)n.GetAnnotation();
+            if (at != null) an.SetPosition2(at[0] / 1000, at[1] / 1000, 0);
+            an.Color = 0;
+            doc.ClearSelection2(true);
+            Redraw(doc);
+            var p = (double[])an.GetPosition();
+            return Result.Text("note " + an.GetName() + " at " + F(p[0] * 1000) + ", " + F(p[1] * 1000) + " (" + text.Split('\n').Length + " line(s))");
+        }
+
         static Result Black(ModelDoc2 doc, DrawingDoc dwg)
         {
             int n = 0;
+            // the sheet's own annotations (notes) are on the sheet view, which Views() leaves out
+            var sheetView = dwg.GetFirstView() as View;
+            if (sheetView != null)
+                foreach (Annotation an in (object[])sheetView.GetAnnotations() ?? new object[0]) { an.Color = 0; n++; }
             foreach (var v in Views(dwg))
                 foreach (Annotation an in (object[])v.GetAnnotations() ?? new object[0])
                 {
@@ -678,6 +722,13 @@ namespace Jeannot
                 var got = sm.GetSelectedObject6(1, -1) as DisplayDimension;
                 if (got != null && Math.Abs(Val(got) - Val(d)) < 1e-3) return true;
             }
+            // every point lands on another dimension (lines shared with a neighbour): select the annotation itself
+            doc.ClearSelection2(true);
+            if (((Annotation)d.GetAnnotation()).Select3(false, null))
+            {
+                var got = sm.GetSelectedObject6(1, -1) as DisplayDimension;
+                if (got != null && Math.Abs(Val(got) - Val(d)) < 1e-3) return true;
+            }
             doc.ClearSelection2(true);
             err = "the dimension " + F(Val(d)) + " could not be selected on its lines in " + v.Name;
             return false;
@@ -716,12 +767,6 @@ namespace Jeannot
         }
 
         static double[] Rot(View v) { return ((double[])((MathTransform)v.ModelToViewTransform).ArrayData).Take(9).ToArray(); }
-        static bool SameRot(double[] a, double[] b)
-        {
-            if (a == null || b == null || a.Length < 9 || b.Length < 9) return false;
-            for (int i = 0; i < 9; i++) if (Math.Abs(a[i] - b[i]) > 1e-6) return false;
-            return true;
-        }
 
         /// The model direction the view looks along (its sheet normal in model coordinates).
         static string Direction(View v)

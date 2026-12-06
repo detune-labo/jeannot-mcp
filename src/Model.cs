@@ -218,11 +218,20 @@ namespace Jeannot
                     }
                     else
                     {
+                        string faceError = null;
                         Func<bool> select = () =>
                         {
                             object fo, po;
                             if (a.TryGetValue("face", out fo))
                             {
+                                // a face by shape: {"face":"plane",...} or [{"face":"plane",...}]
+                                var arr = fo as object[];
+                                var shape = fo as Dictionary<string, object> ?? (arr != null && arr.Length == 1 ? arr[0] as Dictionary<string, object> : null);
+                                if (shape != null)
+                                {
+                                    faceError = Sw.SelectSpec(doc, new object[] { shape });
+                                    return faceError == null;
+                                }
                                 var p = ((System.Collections.IEnumerable)fo).Cast<object>().Select(x => L(x)).ToArray();
                                 var face = Sw.PickAt(doc, "FACE", p[0], p[1], p[2]);
                                 return face != null ? Sw.Select(doc, face) : Sw.SelAt(doc, "FACE", p[0], p[1], p[2]);
@@ -230,7 +239,7 @@ namespace Jeannot
                             var pl = Sw.Plane(doc, a.TryGetValue("plane", out po) ? (string)po : "front");
                             return pl != null && pl.Select2(false, 0);
                         };
-                        if (!select()) return Result.Fail("Could not select the sketch plane/face.");
+                        if (!select()) return Result.Fail("Could not select the sketch plane/face." + (faceError != null ? " " + faceError : ""));
                         sm.InsertSketch(true);
                         // After a sketch was closed, SOLIDWORKS sometimes swallows the first InsertSketch: retry once.
                         if (sm.ActiveSketch == null && select()) sm.InsertSketch(true);

@@ -165,6 +165,14 @@ namespace Jeannot
                         break;
                     }
 
+                case "delete":
+                    {
+                        var r = Delete(doc, dx, a, um);
+                        if (r.IsError) return r;
+                        sb.Append(r.Texts[0]);
+                        break;
+                    }
+
                 case "gtol":
                 case "frame":
                     return Result.Fail("Geometric frames are not created or edited in the part: the API leaves them empty or dangling " +
@@ -172,7 +180,7 @@ namespace Jeannot
                         "not want, and put the rest on the drawing.");
 
                 default:
-                    return Result.Fail("action: list | clean | defaults | datum | scheme | size | location");
+                    return Result.Fail("action: list | clean | defaults | datum | scheme | size | location | delete");
             }
             sb.Append('\n').Append(Summary(doc));
             return Result.Text(sb.ToString());
@@ -370,6 +378,59 @@ namespace Jeannot
                     sb.Append((sb.Length > 0 ? "\n" : "") + h.Key + " " + F(nom / um) + " → " + F((nom + hi) / um) + "/" + F((nom + lo) / um));
                 }
             }
+            doc.ForceRebuild3(false);
+            return Result.Text(sb.ToString());
+        }
+
+        // ------------------------------------------------------------------ delete
+        /// items: [{"type":"CircularRunout", "not_on":20.065}, {"type":"DistanceBetween","nominal":5.7}, {"name":"Planitud1@"}]
+        /// type: a substring of the type `list` shows (English, language neutral); nominal: the dimension's value;
+        /// on / not_on: the nominal of a size dimension of the same DimXpert feature (e.g. the runout of the Ø20 bore).
+        static Result Delete(ModelDoc2 doc, dynamic dx, Dictionary<string, object> a, double um)
+        {
+            object o;
+            var items = a.TryGetValue("items", out o) ? o as object[] : null;
+            if (items == null) return Result.Fail("delete needs items: [{\"type\":\"CircularRunout\",\"not_on\":20.065}, {\"type\":\"DistanceBetween\",\"nominal\":5.7}]");
+            var anns = ((object[])dx.GetAnnotations() ?? new object[0]).Cast<dynamic>().ToList();
+            Func<dynamic, string> feat = x => { try { dynamic f = x.Feature; return (object)f == null ? "" : (string)f.Name; } catch { return ""; } };
+            Func<dynamic, Dimension> dimOf = x =>
+            {
+                var an = x.GetDisplayEntity() as Annotation;
+                var dd = an == null ? null : an.GetSpecificAnnotation() as DisplayDimension;
+                return dd == null ? null : dd.GetDimension2(0);
+            };
+            Func<object, HashSet<string>> featuresWith = v =>
+            {
+                double nom = Len(v, um);
+                return new HashSet<string>((IEnumerable<string>)anns.Where(x => { var d = dimOf(x); return d != null && Math.Abs(d.SystemValue - nom) <= 0.0005 * um; })
+                    .Select(x => (string)feat(x)).ToList());
+            };
+            var drop = new List<dynamic>();
+            foreach (var it in items)
+            {
+                var d = it as Dictionary<string, object>;
+                if (d == null) return Result.Fail("each delete item is an object");
+                IEnumerable<dynamic> hit = anns;
+                if (d.TryGetValue("name", out o)) { var n = Convert.ToString(o, Inv); hit = hit.Where(x => ((string)x.Name).StartsWith(n, StringComparison.OrdinalIgnoreCase)); }
+                if (d.TryGetValue("type", out o)) { var t = Convert.ToString(o, Inv); hit = hit.Where(x => TypeName(x).IndexOf(t, StringComparison.OrdinalIgnoreCase) >= 0); }
+                if (d.TryGetValue("nominal", out o)) { double nom = Len(o, um); hit = hit.Where(x => { var dm = dimOf(x); return dm != null && Math.Abs(dm.SystemValue - nom) <= 0.0005 * um; }); }
+                if (d.TryGetValue("on", out o)) { var fs = featuresWith(o); hit = hit.Where(x => fs.Contains(feat(x))); }
+                if (d.TryGetValue("not_on", out o)) { var fs = featuresWith(o); hit = hit.Where(x => !fs.Contains(feat(x))); }
+                if (d.Count == 0) return Result.Fail("an empty delete item would delete everything: use action clean");
+                var l = hit.ToList();
+                if (l.Count == 0) return Result.Fail("nothing matches " + string.Join(", ", d.Select(kv => kv.Key + "=" + Convert.ToString(kv.Value, Inv))) + ": nothing deleted. See action list.");
+                foreach (var x in l) if (!drop.Any(y => (string)y.Name == (string)x.Name)) drop.Add(x);
+            }
+            var sb = new StringBuilder();
+            foreach (var x in drop)
+            {
+                string name = x.Name;
+                var an = x.GetDisplayEntity() as Annotation;
+                doc.ClearSelection2(true);
+                bool ok = an != null && an.Select3(false, null) && doc.Extension.DeleteSelection2(0);
+                sb.Append((sb.Length > 0 ? "\n" : "") + (ok ? "deleted " : "NOT deleted ") + name + " (" + TypeName(x) + ")");
+            }
+            doc.ClearSelection2(true);
             doc.ForceRebuild3(false);
             return Result.Text(sb.ToString());
         }

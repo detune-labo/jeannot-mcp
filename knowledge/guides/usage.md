@@ -97,6 +97,10 @@ The order matters (recipe/dimxpert-gtol-api-limits); each action ends with the D
    tolerances on the scheme's dimensions (`style` limit by default; decimals from the numbers given). With `select` it first
    adds a size dimension to that feature; `action=location select=[plane, plane]` adds a distance between two parallel planes.
 6. `action=list`: every annotation with its feature, value, limits or frame, and DANGLING marks.
+7. `action=delete items=[{"type":"CircularRunout","not_on":20.065},{"type":"DistanceBetween","nominal":5.7}]`: removes
+   what the scheme made and the drawing does not ask for. `type` is part of the type `list` shows (language neutral),
+   `nominal` a dimension's value, `on`/`not_on` the size of the feature it belongs to, `name` the start of its name.
+   Nothing matching is refused (nothing deleted).
 
 Frames with other values or datums than the scheme's (e.g. position Ø0.14Ⓜ A CⓂ when the scheme made another) go on the
 drawing: `sw_dimxpert` refuses `gtol` with that explanation.
@@ -142,11 +146,12 @@ its outline; model points are mm in the model's coordinates (mapped through the 
    `all:true`) removes the hatch of shafts, keys, fasteners and bearings; a later scale change hatches them again.
 4. `annotations` (all views, or `view=`): DimXpert annotations of the model (`source=model`: the model dimensions marked
    for the drawing), then `arrange` (SOLIDWORKS' auto arrange of each view's dimensions, `gap=` mm) and `centermarks`.
-   - A DimXpert annotation only comes into a drawing view with **exactly** the rotation of its annotation view in the
-     part (in-plane turn included). The result says how many of the model's came in and, for the rest, each
-     annotation view's direction and each drawing view's. On templates with reordered planes the auto scheme's view may
-     match no standard view or section: then use `source=model` and put datums and frames on the drawing (below).
-     Tolerances stay in the model either way.
+   - A DimXpert annotation only comes into a drawing view that looks at the part as its annotation view does. A
+     section takes them only on **one side** of its parent: on a turned part (Brida), the section of the view along the
+     axis placed to its **left** (first angle) brought 19 annotations and placed to its right none, although both
+     sections report the same rotation. The result says how many of the model's came in and lists the annotation
+     views and the drawing views: if a section got none, place it on the other side (or `flip:true`). Otherwise use
+     `source=model` and put datums and frames on the drawing (below). Tolerances stay in the model either way.
    - Imported annotations only appear after the views are drawn again: the tool redraws before counting.
 5. `axis view=2 edges=[[0,25,10],[0,25,-10]]`: a centre line between two drawn edges (e.g. the sides of a bore in a section).
 6. `datum view=2 label=A edge=[x,y,z]` or `dim=41.2`; `frame view=2 symbol=perpendicularity tol=0.08 diameter:true mmc:true
@@ -156,10 +161,13 @@ its outline; model points are mm in the model's coordinates (mapped through the 
    angularity, position, concentricity, symmetry, runout, total_runout, line_profile, surface_profile. Cylinder
    silhouettes are not edges: attach to the dimension.
 7. Assemblies: `bom view=1` (`kind=standard|material|weight|…` template, `at=` the table's top right, default the sheet's
-   top right corner) lists its rows; `balloons view=1` (one per part, numbered as the BOM).
+   top right corner) lists its rows; `balloons view=1` (one per part, numbered as the BOM; leaders on faces and a
+   square layout by default, `layout=circle|top|bottom|left|right`, `edges:true`; it says when the BOM has parts
+   the view does not show). SOLIDWORKS' defaults ballooned only the 3 fasteners of a 12-part section.
 8. `title properties={"DrawnBy":"…","Revision":"A"}` fills the drawing's properties and lists every field of the title
    block with what it shows now ("(empty)" ones still need a value; "(of the model)" ones come from the part, e.g.
-   Material). `black`: every annotation in black. Save with `sw_file save path=x.SLDDRW` and `path=x.pdf`; check with
+   Material). `note text="NOTAS:\n1. …" at=[25,62]`: a note on the sheet (general notes, top left corner in sheet mm).
+   `black`: every annotation in black, the sheet's notes included. Save with `sw_file save path=x.SLDDRW` and `path=x.pdf`; check with
    `sw_check` (dangling annotations on every sheet) and `sw_view region=[…]`.
 
 ## 2. Conventions
@@ -213,6 +221,8 @@ its outline; model points are mm in the model's coordinates (mapped through the 
   (`IDimension.SetSystemValue3` with `swSetValue_InSpecificConfigurations`). See recipe/configurations.
 - Selections by point (`at`) take document units and pick the nearest face/edge/vertex of the part by geometry; give a point
   on the entity (not on the screen). For drawings and assemblies they fall back to `SelectByID2`.
+- `sw_sketch face=[{"face":"plane","normal":"+Y","offset":"5.7mm"}]` sketches on a face chosen by shape (or `face=[x,y,z]`,
+  a point on it).
 - `sw_sketch` reports where the sketch axes point in the model ("sketch X = model +Y"): on the default Front plane the sketch
   X axis is not always the model X. A failed `sw_sketch` deletes the sketch it created; fix the input and call it again.
 - `sw_sketch` references: `id`, `id.start|end|center`, `id.N`; a `rect`/`crect` has its sides in a fixed order, also by name:

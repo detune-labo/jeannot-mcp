@@ -92,7 +92,7 @@ $axis = [regex]::Match((Count '[{"face":"plane","nth":99}]'), "plane normal ([+-
 $o = Count ('[{"face":"plane","normal":"' + $axis + '","offset":0},{"face":"plane","normal":"' + $axis.Replace("+", "#").Replace("-", "+").Replace("#", "-") + '","offset":12}]')
 Check "both end faces by normal and offset" ($axis -ne "" -and $o -match "-> 2") $o
 $o = Count '[{"face":"cylinder","diameter":21}]'
-Check "nothing matches: says so" ($o -match "no faces of type cylinder, .21mm found") $o
+Check "nothing matches: says so" ($o -match "no faces of type cylinder, .{1,3}21mm found") $o
 Tool "sw_file" '{"action":"close"}' | Out-Null
 
 "== sw_dimxpert (a turned disc, diameter 60 x 10 with a bore of 20, saved in a temporary workspace)"
@@ -104,6 +104,8 @@ Tool "sw_sketch" '{"entities":[{"id":"o","circle":[0,0,30]},{"id":"i","circle":[
 Tool "sw_call" '{"target":"doc/FeatureManager","method":"FeatureExtrusion3","select":[{"name":"Disc"}],"args":{"Sd":true,"T1":"swEndCondBlind","D1":"10mm","Merge":true,"UseFeatScope":true,"UseAutoSelect":true}}' | Out-Null
 $o = Tool "sw_file" '{"action":"save","path":"disc.SLDPRT"}'
 Check "saved in the temporary workspace" ($o -match [regex]::Escape($ws)) $o
+$o = Tool "sw_sketch" '{"face":[{"face":"plane","largest":true}],"units":"mm","name":"OnFace","entities":[{"id":"c","circle":[0,0,25]}],"relations":[["coincident","c.center","origin"]],"dims":[{"of":["c"],"value":50}]}'
+Check "sw_sketch on a face chosen by shape" ($o -match "OnFace: FullyConstrained") $o
 $o = Tool "sw_dimxpert" '{"action":"defaults","flatness":0.02,"perpendicularity":0.05,"runout":0.04}'
 Check "defaults" ($o -match "flatness = 0.02" -and $o -match "runout = 0.04") $o
 $o = Tool "sw_dimxpert" '{"action":"datum","label":"A","select":[{"face":"plane","largest":true}]}'
@@ -119,6 +121,10 @@ Tool "sw_file" '{"action":"close"}' | Out-Null
 Tool "sw_file" '{"action":"open","path":"disc.SLDPRT"}' | Out-Null
 $o = Tool "sw_dimxpert" '{"action":"list"}'
 Check "after reopening: datums, frames with defaults, limits, nothing dangling" ($o -match "datum A" -and $o -match "datum B" -and $o -match "GTOL-FLAT> 0.02" -and $o -match "GTOL-SRUN> 0.04 A B" -and $o -match "60 limits 60/59.9" -and $o -notmatch "DANGLING" -and $o -match "no DimXpert problems") $o
+$o = Tool "sw_dimxpert" '{"action":"delete","items":[{"type":"CircularRunout"}]}'
+Check "delete by type: the runout goes" ($o -match "deleted .+ \(GeoTol_CircularRunout\)" -and $o -notmatch "NOT deleted") $o
+$o = Tool "sw_dimxpert" '{"action":"delete","items":[{"type":"DistanceBetween","nominal":99}]}'
+Check "delete: nothing matching is refused, nothing deleted" ($LASTEXITCODE -ne 0 -and $o -match "nothing matches") $o
 $o = Tool "sw_dimxpert" '{"action":"clean"}'
 Check "clean deletes and saves" ($o -match "deleted \d+ annotation" -and $o -match "saved ") $o
 Tool "sw_file" '{"action":"close"}' | Out-Null
@@ -147,6 +153,8 @@ if (-not $tbData) { "SKIP Toolbox data not found: $o" } else {
     Check "bearing sizes filtered by bore and OD (1025 = 25 x 47 x 12)" ($o -match "1025: Bore 25, OD 47, Thickness 12") $o
     $o = Tool "sw_toolbox" '{"action":"make","standard":"ISO","part":"Radial Ball  ISO 15","size":"1025","Display":"Detailed"}'
     Check "bearing: conditions evaluated, detailed balls on, box 12 x 47 x 47" ($o -match "features on: BallDetailed" -and $o -match "off: BallsSimplified" -and $o -notmatch '\$IF\$' -and $o -match "box 12 x 47 x 47") $o
+    $o = Tool "sw_toolbox" '{"action":"make","standard":"ISO","part":"7089","size":"6"}'
+    Check "washer size 6 is the M6 one (12 x 1.6), not the one whose OD is 6" ($o -match "Washer ISO 7089 - 6" -and $o -match "box 1.6 x 12 x 12") $o
     Tool "sw_file" '{"action":"close","all":true}' | Out-Null
     # an assembly of bolt and nut: inserted by sw_toolbox, then a section without the bolt's hatch, a BOM and balloons
     Tool "sw_file" '{"action":"new","kind":"assembly","units":"mm"}' | Out-Null
@@ -198,6 +206,8 @@ $o = Tool "sw_drawing" '{"action":"datum","view":2,"label":"D","edge":[0,20,0],"
 Check "datum tag on an edge" ($o -match "datum D in" -and $o -match "no dangling") $o
 $o = Tool "sw_drawing" '{"action":"frame","symbol":"perpendicularity","tol":"0.1","datums":["A"],"dim":99,"view":1}'
 Check "a dimension that is not there is refused with the values that are" ($LASTEXITCODE -ne 0 -and $o -match "no dimension of 99" -and $o -match "There: .*\b60\b") $o
+$o = Tool "sw_drawing" '{"action":"note","text":"NOTAS:\n1. COTAS EN mm.","at":[25,60]}'
+Check "general note on the sheet" ($o -match "note .+ at 25, 60 \(2 line") $o
 $o = Tool "sw_drawing" '{"action":"black"}'
 Check "annotations in black" ($o -match "\d+ annotation\(s\) set to black") $o
 $o = Tool "sw_drawing" '{"action":"list"}'

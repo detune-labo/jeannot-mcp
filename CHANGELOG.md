@@ -7,6 +7,13 @@
   report of what could not come in and why, or model dimensions) + `arrange`, `centermarks`, `axis`, `datum` and `frame`
   on a drawn edge or on the dimension of a value, `bom`, `balloons`, `title` (fills properties, lists the title block's
   fields), `black`.
+- **Found in the 0.3.0 regression (brida and shaft-pulley assembly from scratch):** `sw_sketch face=` takes a face by
+  shape; `sw_dimxpert delete` (by type, value or feature size) removes what the scheme made and the drawing does not
+  ask for; `sw_drawing note` (sheet notes) and `black` also on them; `balloons` balloon every part (leaders on faces,
+  square layout: the defaults ballooned only the fasteners) and say when the BOM has parts the view does not show;
+  `frame dim=` falls back to selecting the dimension itself when its lines are shared; the DimXpert import report
+  points to the side of the section instead of comparing rotations; `sw_toolbox` reads size `6` as `M6` (it took the
+  washer whose outside diameter is 6).
 - **New tool `sw_toolbox`:** Toolbox standard parts from the Toolbox database (read with Windows' own SQLite, read-only):
   `browse` (standards, types, search), `sizes` (filtered by bore, OD…), `make` (one workspace file per type, one
   configuration per size, values from the size tables, Toolbox conditions evaluated, display choices suppress features

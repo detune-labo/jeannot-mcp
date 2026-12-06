@@ -463,7 +463,8 @@ namespace Jeannot
                 var g = SizeGrid;
                 Func<string, string> norm = s => (s ?? "").Replace(" ", "").ToUpperInvariant();
                 var rows = Data.Where(r => norm(Template(g.ValueList, r, null)) == norm(size)).ToList();
-                if (rows.Count == 0) rows = Data.Where(r => r.Values.Any(v => norm(v) == norm(size))).ToList();
+                // "6" for a thread size named "M6" (matching any other column picked the washer whose OD is 6: an M2.5)
+                if (rows.Count == 0) rows = Data.Where(r => norm(Template(g.ValueList, r, null)) == "M" + norm(size)).ToList();
                 if (rows.Count == 0) { err = "no size " + size + ". Sizes: " + ShortList(SizeNames()); return null; }
                 // a table shared by several standards (7089/7090): prefer the row that names this part's number
                 if (rows.Count > 1)
