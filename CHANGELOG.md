@@ -1,6 +1,12 @@
 # Changelog
 
 ## 0.3.0 — unreleased
+- **New tool `sw_drawing`:** the target drawing placed by geometry: `new` (sheet size, format, scale kept after the first
+  view, first angle, decimal comma, centre lines), `views`/`projected`/`move`/`scale`/`list` (centres in sheet mm,
+  directions, overlaps), `section` through a model point + `nohatch` for components, `annotations` (DimXpert, with a
+  report of what could not come in and why, or model dimensions) + `arrange`, `centermarks`, `axis`, `datum` and `frame`
+  on a drawn edge or on the dimension of a value, `bom`, `balloons`, `title` (fills properties, lists the title block's
+  fields), `black`.
 - **New tool `sw_toolbox`:** Toolbox standard parts from the Toolbox database (read with Windows' own SQLite, read-only):
   `browse` (standards, types, search), `sizes` (filtered by bore, OD…), `make` (one workspace file per type, one
   configuration per size, values from the size tables, Toolbox conditions evaluated, display choices suppress features

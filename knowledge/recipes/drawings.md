@@ -1,4 +1,6 @@
 # Drawings: standard views, model dimensions, BOM, balloons, PDF
+With Jeannot 0.3.0 or later use `sw_drawing` (guide/usage section 1f): it does all of this by geometry. The code below is
+the verified API underneath, for what the tool does not cover.
 Status: verified on SOLIDWORKS 2026 (34.0.0), Spanish UI
 
 ```csharp

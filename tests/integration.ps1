@@ -147,10 +147,69 @@ if (-not $tbData) { "SKIP Toolbox data not found: $o" } else {
     Check "bearing sizes filtered by bore and OD (1025 = 25 x 47 x 12)" ($o -match "1025: Bore 25, OD 47, Thickness 12") $o
     $o = Tool "sw_toolbox" '{"action":"make","standard":"ISO","part":"Radial Ball  ISO 15","size":"1025","Display":"Detailed"}'
     Check "bearing: conditions evaluated, detailed balls on, box 12 x 47 x 47" ($o -match "features on: BallDetailed" -and $o -match "off: BallsSimplified" -and $o -notmatch '\$IF\$' -and $o -match "box 12 x 47 x 47") $o
-    Tool "sw_file" '{"action":"close"}' | Out-Null
+    Tool "sw_file" '{"action":"close","all":true}' | Out-Null
+    # an assembly of bolt and nut: inserted by sw_toolbox, then a section without the bolt's hatch, a BOM and balloons
+    Tool "sw_file" '{"action":"new","kind":"assembly","units":"mm"}' | Out-Null
+    Tool "sw_file" '{"action":"save","path":"bolted.SLDASM"}' | Out-Null
+    $o = Tool "sw_toolbox" '{"action":"make","standard":"ISO","part":"4014","size":"M8","Length":40,"assembly":"bolted"}'
+    $o2 = Tool "sw_toolbox" '{"action":"make","standard":"ISO","part":"4032","size":"M8","assembly":"bolted"}'
+    Check "bolt and nut inserted into the assembly with their configuration" ($o -match "inserted as" -and $o2 -match "inserted as") ($o + "`n" + $o2)
+    Tool "sw_file" '{"action":"activate","path":"bolted.SLDASM"}' | Out-Null
+    Tool "sw_file" '{"action":"save"}' | Out-Null
+    Tool "sw_drawing" '{"action":"new","size":"A3","scale":"2:1","model":"bolted.SLDASM","views":[{"view":"front","at":[280,170]}]}' | Out-Null
+    Tool "sw_drawing" '{"action":"section","from":1,"label":"A","at":[120,170]}' | Out-Null
+    $o = Tool "sw_drawing" '{"action":"nohatch","view":2,"components":["ISO 4014"]}'
+    Check "section: the bolt unhatched, the nut still hatched" ($o -match "unhatched in .*Hexagon head bolt ISO 4014-1 \d+ face" -and $o -match "still hatched: Hexagon nut ISO 4032-1") $o
+    $o = Tool "sw_drawing" '{"action":"bom","view":1}'
+    Check "BOM: 2 rows with the Toolbox descriptions" ($o -match "BOM with 2 row" -and $o -match "Hexagon head bolt ISO 4014 - M8 x 40" -and $o -match "Hexagon nut ISO 4032 - M8") $o
+    $o = Tool "sw_drawing" '{"action":"balloons","view":1}'
+    Check "balloons: one per part" ($o -match "^2 balloon") $o
+    Tool "sw_file" '{"action":"close","all":true}' | Out-Null
     Remove-Item Env:\JEANNOT_WORKSPACE
     Remove-Item $ws -Recurse -Force -ErrorAction SilentlyContinue
 }
+
+"== sw_drawing (the disc with DimXpert on an A3 sheet: view, section, imported annotations, frame, datum, PDF)"
+$ws = Join-Path ([IO.Path]::GetTempPath()) ("jeannot-dw-test-" + $PID)
+New-Item -ItemType Directory -Force $ws | Out-Null
+$env:JEANNOT_WORKSPACE = $ws
+Tool "sw_file" '{"action":"new","kind":"part","units":"mm"}' | Out-Null
+Tool "sw_sketch" '{"entities":[{"id":"o","circle":[0,0,30]},{"id":"i","circle":[0,0,10]}],"relations":[["coincident","o.center","origin"]],"dims":[{"of":["o"],"value":60},{"of":["i"],"value":20}],"name":"Disc"}' | Out-Null
+Tool "sw_call" '{"target":"doc/FeatureManager","method":"FeatureExtrusion3","select":[{"name":"Disc"}],"args":{"Sd":true,"T1":"swEndCondBlind","D1":"10mm","Merge":true,"UseFeatScope":true,"UseAutoSelect":true}}' | Out-Null
+Tool "sw_file" '{"action":"save","path":"disc.SLDPRT"}' | Out-Null
+Tool "sw_dimxpert" '{"action":"datum","label":"A","select":[{"face":"plane","largest":true}]}' | Out-Null
+Tool "sw_dimxpert" '{"action":"scheme","type":"turned","select":[{"face":"plane","largest":true},{"face":"cylinder","diameter":20}]}' | Out-Null
+Tool "sw_file" '{"action":"save"}' | Out-Null
+$o = Tool "sw_drawing" '{"action":"new","size":"A3","scale":"1:1","model":"disc.SLDPRT","views":[{"view":"front","at":[250,170]}]}'
+Check "new A3 sheet at 1:1 with the front view centred at 250,170" ($o -match "scale 1:1, first angle, format a3 - iso" -and $o -match "centre 250, 170") $o
+$o = Tool "sw_drawing" '{"action":"section","from":1,"line":"vertical","label":"A","at":[120,170]}'
+Check "section A-A through the axis, centred at 120,170, hatched" ($o -match "section A-A" -and $o -match "centre 120, 170" -and $o -match "[1-9]\d* hatched") $o
+$o = Tool "sw_drawing" '{"action":"annotations"}'
+Check "DimXpert import reports how many of the model's annotations came in, and why not the rest" ($o -match "DimXpert: \d+ of 8 model annotations" -and ($o -match "DimXpert: 8 of 8" -or $o -match "looks along")) $o
+$o = Tool "sw_drawing" '{"action":"annotations","source":"model"}'
+Check "model dimensions inserted" ($o -match "Vista[^:]*: [1-9]\d* annotation\(s\) added") $o
+$o = Tool "sw_drawing" '{"action":"arrange","view":1}'
+Check "dimensions arranged" ($o -match "dimension\(s\) arranged" -and $o -notmatch "NOT arranged") $o
+$o = Tool "sw_drawing" '{"action":"frame","view":1,"symbol":"perpendicularity","tol":"0.08","diameter":true,"mmc":true,"datums":["A"],"dim":20,"at":[300,230]}'
+Check "frame on the dimension 20 (picked on its own lines), with a leader" ($o -match "frame perpendicularity 0,08 A" -and $o -match "no dangling") $o
+$o = Tool "sw_drawing" '{"action":"frame","view":2,"symbol":"parallelism","tol":"0.05","datums":["A"],"edge":[0,20,10],"at":[150,250]}'
+Check "parallelism frame on an edge, decimal comma" ($o -match "frame parallelism 0,05 A" -and $o -match "no dangling") $o
+$o = Tool "sw_drawing" '{"action":"datum","view":2,"label":"D","edge":[0,20,0],"at":[90,240]}'
+Check "datum tag on an edge" ($o -match "datum D in" -and $o -match "no dangling") $o
+$o = Tool "sw_drawing" '{"action":"frame","symbol":"perpendicularity","tol":"0.1","datums":["A"],"dim":99,"view":1}'
+Check "a dimension that is not there is refused with the values that are" ($LASTEXITCODE -ne 0 -and $o -match "no dimension of 99" -and $o -match "There: .*\b60\b") $o
+$o = Tool "sw_drawing" '{"action":"black"}'
+Check "annotations in black" ($o -match "\d+ annotation\(s\) set to black") $o
+$o = Tool "sw_drawing" '{"action":"list"}'
+Check "list: two views, nothing overlapping" ($o -match "1\. '" -and $o -match "2\. '" -and $o -notmatch "overlap|off the sheet") $o
+$o = Tool "sw_file" '{"action":"save","path":"disc.SLDDRW"}'
+$o2 = Tool "sw_file" '{"action":"save","path":"disc.pdf"}'
+Check "drawing and PDF saved in the workspace" ((Test-Path (Join-Path $ws "disc.SLDDRW")) -and (Test-Path (Join-Path $ws "disc.pdf"))) ($o + "`n" + $o2)
+$o = Tool "sw_check" '{}'
+Check "sw_check on the drawing: no dangling annotations" ($o -notmatch "dangling") $o
+Tool "sw_file" '{"action":"close","all":true}' | Out-Null
+Remove-Item Env:\JEANNOT_WORKSPACE
+Remove-Item $ws -Recurse -Force -ErrorAction SilentlyContinue
 
 "== over-defined sketch"
 Tool "sw_file" '{"action":"new","kind":"part","units":"mm"}' | Out-Null

@@ -123,6 +123,45 @@ Reads the Toolbox database (`swbrowser.sldedb`, read-only) and the masters; the 
    - Bearing masters keep a "Clipboard" sketch that only holds counts: `sw_check` reports it under-defined; it comes
      from the master.
 
+## 1f. Drawings: `sw_drawing`
+Works on the target drawing. Sheet points are mm from the sheet's lower left corner; a view is placed by the centre of
+its outline; model points are mm in the model's coordinates (mapped through the view). Views are named by the names
+`list` reports, or by their number in it. Every placing action warns when views overlap or leave the sheet.
+1. `action=new size=A3 scale=1:1 model=Brida.SLDPRT views=[{"view":"right","at":[270,170]}]`: drawing from the default
+   template, ISO sheet format of that size (`format=din|bsi|…` or a `.slddrt` path; A4 is portrait), first angle
+   (`projection=third` for ASME), decimal comma in frames (`comma:false` to keep the point), centre lines and marks added
+   to new views (`centerlines:false`). The scale asked for is applied again after the first view (SOLIDWORKS rescales
+   the sheet to fit it). View names: front, back, left, right, top, bottom, iso, trimetric, dimetric (the model's own
+   standard views, whatever the template's orientation), or `standard` (three views).
+2. `views` (more model views), `projected from=1 at=[x,y]` (the side gives the direction), `move view=2 at=[x,y]`
+   (aligned views only move along their alignment), `scale view=2 scale=2:1` (or `sheet`; without view: the sheet),
+   `list` (sheet, views with type, model, scale, centre, size, the model origin on the sheet, the direction the view
+   looks along, annotation count).
+3. `section from=1 through=[0,0,0] line=vertical|horizontal label=A at=[x,y]` (`flip:true`, `scale=`): the cutting line is
+   drawn across the whole parent view through that model point. `nohatch view=2 components=["Eje","ISO 4014"]` (or
+   `all:true`) removes the hatch of shafts, keys, fasteners and bearings; a later scale change hatches them again.
+4. `annotations` (all views, or `view=`): DimXpert annotations of the model (`source=model`: the model dimensions marked
+   for the drawing), then `arrange` (SOLIDWORKS' auto arrange of each view's dimensions, `gap=` mm) and `centermarks`.
+   - A DimXpert annotation only comes into a drawing view with **exactly** the rotation of its annotation view in the
+     part (in-plane turn included). The result says how many of the model's came in and, for the rest, each
+     annotation view's direction and each drawing view's. On templates with reordered planes the auto scheme's view may
+     match no standard view or section: then use `source=model` and put datums and frames on the drawing (below).
+     Tolerances stay in the model either way.
+   - Imported annotations only appear after the views are drawn again: the tool redraws before counting.
+5. `axis view=2 edges=[[0,25,10],[0,25,-10]]`: a centre line between two drawn edges (e.g. the sides of a bore in a section).
+6. `datum view=2 label=A edge=[x,y,z]` or `dim=41.2`; `frame view=2 symbol=perpendicularity tol=0.08 diameter:true mmc:true
+   datums=["A","C(M)"] dim=44.525 at=[x,y]`: drawing annotations attached to a drawn edge (a model point on it) or to the
+   dimension of that value (picked on its own lines, the value checked; `nth` when several). A frame moved away from its
+   dimension gets a leader. Symbols: flatness, straightness, circularity, cylindricity, perpendicularity, parallelism,
+   angularity, position, concentricity, symmetry, runout, total_runout, line_profile, surface_profile. Cylinder
+   silhouettes are not edges: attach to the dimension.
+7. Assemblies: `bom view=1` (`kind=standard|material|weight|…` template, `at=` the table's top right, default the sheet's
+   top right corner) lists its rows; `balloons view=1` (one per part, numbered as the BOM).
+8. `title properties={"DrawnBy":"…","Revision":"A"}` fills the drawing's properties and lists every field of the title
+   block with what it shows now ("(empty)" ones still need a value; "(of the model)" ones come from the part, e.g.
+   Material). `black`: every annotation in black. Save with `sw_file save path=x.SLDDRW` and `path=x.pdf`; check with
+   `sw_check` (dangling annotations on every sheet) and `sw_view region=[…]`.
+
 ## 2. Conventions
 - **Units:** the API uses meters and radians. Every tool argument also accepts `"20mm"`, `"1.5in"`, `"30deg"`.
   `sw_sketch` takes bare numbers in the document units (or `units=mm|in`).
