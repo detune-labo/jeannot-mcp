@@ -190,7 +190,13 @@ namespace Jeannot
                 int mark = d.TryGetValue("mark", out o) ? Convert.ToInt32(o, CultureInfo.InvariantCulture) : 0;
                 string type = d.TryGetValue("type", out o) ? (string)o : "";
                 bool ok;
-                if (d.ContainsKey("origin")) ok = SelectOrigin(doc, true, mark);
+                if (Shape.IsShapeSpec(d))
+                {
+                    var err = Shape.Select(doc, d, mark);
+                    if (err != null) return "selection item " + i + ": " + err;
+                    ok = true;
+                }
+                else if (d.ContainsKey("origin")) ok = SelectOrigin(doc, true, mark);
                 else if (d.TryGetValue("ref", out o)) ok = Select(doc, Reflect.Resolve((string)o), true, mark);
                 else if (d.TryGetValue("at", out o))
                 {
@@ -208,7 +214,7 @@ namespace Jeannot
                     ok = (type == "" && f != null) ? f.Select2(true, mark) : Sel(doc, name, type, true, mark);
                     if (!ok && f != null) ok = f.Select2(true, mark);
                 }
-                else return "selection item " + i + " needs name, at, ref or origin";
+                else return "selection item " + i + " needs name, at, ref, origin, face or edge";
                 if (!ok) return "could not select item " + i + ": " + Program.Json.Serialize(d);
                 i++;
             }

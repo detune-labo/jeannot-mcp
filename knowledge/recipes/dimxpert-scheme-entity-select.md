@@ -5,8 +5,10 @@ Status: verified on SOLIDWORKS 2026 (34.0). Keywords / ES: DimXpert, esquema aut
 A stable DimXpert scheme on parts of revolution (shafts, hubs, covers).
 
 ## Procedure
-1. Find the faces by geometry: loop over `Body2.GetFaces()` and test `Surface.IsCylinder()` with `CylinderParams`
-   (radius, axis), `IsPlane()` with `PlaneParams`, or `Face2.GetClosestPointOn(x, y, z)` at distance ≈ 0.
+1. Find the faces by geometry. With the tools, a shape selection does it:
+   `[{"face":"plane","normal":"-Z","largest":true},{"face":"cylinder","diameter":"20mm"}]`. In code, loop over
+   `Body2.GetFaces()` and test `Surface.IsCylinder()` with `CylinderParams` (radius, axis), `IsPlane()` with `PlaneParams`,
+   or `Face2.GetClosestPointOn(x, y, z)` at distance ≈ 0.
 2. Select them with `Entity.Select4(append, selData)`, primary first:
    - the primary must be a PLANE;
    - the secondary must be a CYLINDER (a cone is refused; with two cylinders the scheme generates nothing).

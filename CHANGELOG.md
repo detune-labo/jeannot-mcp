@@ -1,6 +1,10 @@
 # Changelog
 
 ## 0.3.0 — unreleased
+- **Selection by shape** in every `select` list: `{"face":"plane","normal":"+Z","offset":"35.5mm"}`,
+  `{"face":"cylinder","diameter":"20mm","axis":"Y"}`, `{"edge":"circle","diameter":8,"all":true}`… with `near`, `largest`,
+  `smallest`, `nth` or `all` when several match (otherwise the call lists them). Works in assemblies with
+  `"component":"<name>"` (assembly coordinates). No pick points, no translated names.
 - **New tool `sw_image`:** reads the drawing to model from a picture or a PDF page, without SOLIDWORKS. Actions: `info`,
   `view`/`crop` (a region enlarged up to 1600 px), `grid` (labelled px grid), `calibrate` (px/mm, kept per image or page) and
   `measure` (segments in mm). PDF pages are rendered by Windows (`Windows.Data.Pdf`) in a separate `jeannot.exe` process; the

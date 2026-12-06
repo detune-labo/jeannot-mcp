@@ -91,6 +91,19 @@ scale is **mm on the paper** (the paper size is recognized: A4, A3…), so multi
 - **Selections** (`select` in `sw_feature` / `sw_call`): `{"name":"Sketch1"}`, `{"type":"FACE","at":["10mm",0,"5mm"]}`,
   `{"ref":"$sel1"}`, `{"origin":true}`; each may carry `"mark"` (the API's selection mark: e.g. 1 = direction, 2 = mirror plane,
   4 = feature to pattern, 256 = body). `sw_selection` shows what the user picked, with the `SelectByID2` string for each item.
+- **Selection by shape** (any UI language, no pick point): `{"face":"plane|cylinder|cone|sphere|torus|any"}` or
+  `{"edge":"circle|line|any"}` with filters:
+  - `diameter` (cylinders, spheres, circles);
+  - `normal` (planes; signed: it points out of the material, `"+Z"` or `[x,y,z]`);
+  - `axis` (cylinders, cones, circles, lines; no sense);
+  - `offset` (planes: their coordinate along the normal axis, so z for `"+Z"` and for `"-Z"`);
+  - `tol` (default 0.01 mm).
+
+  Numbers are in document units; `"20mm"` style also works. When several match, the call fails and lists them (type, size,
+  normal or axis, centre, area or length); choose with `near:[x,y,z]`, `largest`, `smallest`, `nth` (the listed order) or
+  `all:true`. In an assembly add `"component":"Eje-1"`: the filters are then in assembly coordinates.
+  E.g. the primary and secondary of a DimXpert scheme:
+  `[{"face":"plane","normal":"-Z","largest":true},{"face":"cylinder","diameter":"20mm"}]`.
 - **Target document:** the tools act on the document set by `sw_file new|open|activate`, as long as the document in front of
   SOLIDWORKS stays the one that was in front then; otherwise on the active document. `sw_status` marks the target with `*` and
   lists the documents loaded without a window (assembly references); `sw_file activate path=<title or file>` makes one of them

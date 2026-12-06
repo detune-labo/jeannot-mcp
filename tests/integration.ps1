@@ -74,6 +74,27 @@ foreach ($f in Get-ChildItem (Join-Path $PSScriptRoot "..\examples") -Filter *.j
     Tool "sw_file" '{"action":"close"}' | Out-Null
 }
 
+"== selection by shape (plate 80x50x12 with a bore of 20; independent of the template's orientation)"
+foreach ($line in Get-Content (Join-Path $PSScriptRoot "..\examples\plate-with-bore.jsonl") | Select-Object -First 3) {
+    $c = $line | ConvertFrom-Json; Tool $c.tool ($c.args | ConvertTo-Json -Depth 20 -Compress) | Out-Null
+}
+function Count($sel) { Tool "sw_call" ('{"target":"doc/SelectionManager","method":"GetSelectedObjectCount2","args":{"Mark":-1},"select":' + $sel + '}') }
+$o = Count '[{"face":"cylinder","diameter":20}]'
+Check "the bore by its diameter" ($o -match "-> 1") $o
+$o = Count '[{"edge":"circle","diameter":"20mm","all":true}]'
+Check "its two circular edges (all)" ($o -match "-> 2") $o
+$o = Count '[{"face":"plane"}]'
+Check "ambiguous: the 6 planes are listed" ($o -match "6 faces of type plane match" -and ([regex]::Matches($o, "(?m)^\s+\d+\. plane")).Count -eq 6) $o
+$o = Count '[{"face":"plane","largest":true},{"face":"plane","smallest":true}]'
+Check "largest + smallest" ($o -match "-> 2") $o
+# the bore's axis is the extrusion direction: its two end faces have that normal, one each way
+$axis = [regex]::Match((Count '[{"face":"plane","nth":99}]'), "plane normal ([+-][XYZ]) offset 0").Groups[1].Value
+$o = Count ('[{"face":"plane","normal":"' + $axis + '","offset":0},{"face":"plane","normal":"' + $axis.Replace("+", "#").Replace("-", "+").Replace("#", "-") + '","offset":12}]')
+Check "both end faces by normal and offset" ($axis -ne "" -and $o -match "-> 2") $o
+$o = Count '[{"face":"cylinder","diameter":21}]'
+Check "nothing matches: says so" ($o -match "no faces of type cylinder, .21mm found") $o
+Tool "sw_file" '{"action":"close"}' | Out-Null
+
 "== over-defined sketch"
 Tool "sw_file" '{"action":"new","kind":"part","units":"mm"}' | Out-Null
 $o = Tool "sw_sketch" '{"entities":[{"id":"l","line":[0,0,50,0]},{"id":"m","line":[0,10,50,10]}],"relations":[["horizontal","l"],["horizontal","m"],["perpendicular","l","m"]]}'
