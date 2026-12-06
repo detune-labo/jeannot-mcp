@@ -12,6 +12,7 @@ public static class JW {
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
   [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr h, int m, IntPtr w, IntPtr l);
   [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr a, int x, int y, int cx, int cy, uint f);
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; } }
 "@
 $psi = New-Object System.Diagnostics.ProcessStartInfo $Exe
@@ -20,6 +21,9 @@ $psi.StandardOutputEncoding = [Text.Encoding]::UTF8
 # Reports of this test go to a temporary folder, not to the user's reports.
 $reports = Join-Path ([IO.Path]::GetTempPath()) ("jeannot-test-reports-" + [Guid]::NewGuid().ToString("N"))
 $psi.EnvironmentVariables["JEANNOT_REPORTS"] = $reports
+# The window remembers where the user put it and its size: keep the user's file as it was.
+$posFile = Join-Path $env:LOCALAPPDATA "jeannot\progress-window.txt"
+$posSaved = if (Test-Path $posFile) { [IO.File]::ReadAllText($posFile) } else { $null }
 $p = [Diagnostics.Process]::Start($psi)
 $script:id = 0
 $fail = 0
@@ -76,7 +80,8 @@ $h = Get-Hwnd
 Check "window exists" ($h -ne [IntPtr]::Zero) ""
 $ex = [JW]::GetWindowLong($h, -20)
 Check "taskbar button (WS_EX_APPWINDOW, not a tool window)" (($ex -band 0x40000) -ne 0 -and ($ex -band 0x80) -eq 0) ("exstyle 0x{0:X}" -f $ex)
-Check "always on top (WS_EX_TOPMOST)" (($ex -band 0x8) -ne 0) ("exstyle 0x{0:X}" -f $ex)
+Check "a normal window by default (not always on top)" (($ex -band 0x8) -eq 0) ("exstyle 0x{0:X}" -f $ex)
+
 [JW]::PostMessage($h, 0x112, [IntPtr]0xF020, [IntPtr]::Zero) | Out-Null     # SC_MINIMIZE, as the taskbar button does
 Start-Sleep -Milliseconds 800
 Check "minimizes" ([JW]::IsIconic($h)) ""
@@ -88,14 +93,26 @@ Start-Sleep -Milliseconds 800
 Check "restores on screen" ((-not [JW]::IsIconic($h)) -and (On-Screen $h)) ""
 
 "== resizable (texts cut with an ellipsis can be read)"
+# Drag the left edge the way a mouse does: button down on the edge, cursor moved, button up (the window reads the cursor).
 $r = New-Object JW+RECT; [JW]::GetWindowRect($h, [ref]$r) | Out-Null
-$pt = [IntPtr](((($r.T + 60) -band 0xFFFF) -shl 16) -bor (($r.L + 2) -band 0xFFFF))
-Check "left border is a resize border (HTLEFT)" ([JW]::SendMessage($h, 0x84, [IntPtr]::Zero, $pt).ToInt32() -eq 10) ""
 $w0 = $r.R - $r.L; $h0 = $r.B - $r.T
-[JW]::SetWindowPos($h, [IntPtr]::Zero, $r.L - 200, $r.T - 150, $w0 + 200, $h0 + 150, 0x0014) | Out-Null     # NOZORDER|NOACTIVATE
+$saved = [Windows.Forms.Cursor]::Position
+$lp = [IntPtr]((60 -shl 16) -bor 2)                                         # client point (2, 60): on the left edge
+[JW]::SetCursorPos($r.L + 2, $r.T + 60) | Out-Null
+[JW]::PostMessage($h, 0x201, [IntPtr]1, $lp) | Out-Null                     # WM_LBUTTONDOWN
+Start-Sleep -Milliseconds 200
+[JW]::SetCursorPos($r.L - 148, $r.T + 60) | Out-Null
+[JW]::PostMessage($h, 0x200, [IntPtr]1, $lp) | Out-Null                     # WM_MOUSEMOVE
+Start-Sleep -Milliseconds 200
+[JW]::PostMessage($h, 0x202, [IntPtr]::Zero, $lp) | Out-Null                # WM_LBUTTONUP
+Start-Sleep -Milliseconds 300
+[Windows.Forms.Cursor]::Position = $saved
+$r1 = New-Object JW+RECT; [JW]::GetWindowRect($h, [ref]$r1) | Out-Null
+Check "dragging the left edge widens it (right edge stays)" ([Math]::Abs(($r1.R - $r1.L) - ($w0 + 150)) -le 3 -and $r1.R -eq $r.R) ("{0}..{1} -> {2}..{3}" -f $r.L, $r.R, $r1.L, $r1.R)
+[JW]::SetWindowPos($h, [IntPtr]::Zero, $r1.L, $r1.T - 150, $r1.R - $r1.L, ($r1.B - $r1.T) + 150, 0x0014) | Out-Null     # NOZORDER|NOACTIVATE
 Start-Sleep -Milliseconds 1500                                               # one refresh tick: the layout must keep the user's size
 $r2 = New-Object JW+RECT; [JW]::GetWindowRect($h, [ref]$r2) | Out-Null
-Check "keeps a size given by the user (wider, taller for the history)" ([Math]::Abs(($r2.R - $r2.L) - ($w0 + 200)) -le 3 -and [Math]::Abs(($r2.B - $r2.T) - ($h0 + 150)) -le 3) ("{0}x{1} -> {2}x{3}" -f $w0, $h0, ($r2.R - $r2.L), ($r2.B - $r2.T))
+Check "keeps a size given by the user (taller, for the history)" ([Math]::Abs(($r2.B - $r2.T) - ($h0 + 150)) -le 3 -and [Math]::Abs(($r2.R - $r2.L) - ($w0 + 150)) -le 3) ("{0}x{1} -> {2}x{3}" -f $w0, $h0, ($r2.R - $r2.L), ($r2.B - $r2.T))
 
 "== stop"
 Check "Stop button pressed" (Press 0) ""
@@ -141,4 +158,5 @@ Check "OK hides it" (-not [JW]::IsWindowVisible($h)) ""
 
 $p.StandardInput.Close(); $p.WaitForExit(5000) | Out-Null
 Remove-Item $reports -Recurse -Force -ErrorAction SilentlyContinue
+if ($posSaved -ne $null) { [IO.File]::WriteAllText($posFile, $posSaved) } else { Remove-Item $posFile -ErrorAction SilentlyContinue }
 if ($fail) { "$fail failure(s)"; exit 1 } else { "all passed" }

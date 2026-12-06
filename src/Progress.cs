@@ -370,7 +370,8 @@ namespace Jeannot
             // logical sizes (96 dpi pixels): title bar, width range, and extra height the user can add for the history
             const int LTitle = 28, LWMin = 320, LWMax = 900, LExtraMax = 600, LHist = 40;
             int lw = LWMin, extraH;                         // current logical width and extra height (the user resizes them)
-            bool layingOut;
+            bool layingOut, sizing;                         // our own resize / the user is dragging an edge
+            bool alwaysOnTop;                               // user option (right-click menu); off: a normal window
 
             readonly TextBox tNote;
             readonly Button bStop, bTeach, bDone, bCancel, bOk;
@@ -402,7 +403,6 @@ namespace Jeannot
                 FormBorderStyle = FormBorderStyle.None;
                 StartPosition = FormStartPosition.Manual;
                 ShowInTaskbar = true;
-                TopMost = true;
                 MaximizeBox = false; MinimizeBox = true;
                 BackColor = CBg; ForeColor = CFg;
                 DoubleBuffered = true;
@@ -430,6 +430,10 @@ namespace Jeannot
                 menu.Items.Add(L("Ver informe de la tarea", "Open the task report"), null, (o, e) => OpenReport());
                 menu.Items.Add(L("Opinar sobre Jeannot", "Feedback on Jeannot"), null, (o, e) => OpenFeedback());
                 menu.Items.Add(L("Mostrar u ocultar el historial", "Show or hide the history"), null, (o, e) => ToggleHistory());
+                var onTop = new ToolStripMenuItem(L("Siempre visible", "Always on top")) { CheckOnClick = true };
+                onTop.Click += (o, e) => { alwaysOnTop = onTop.Checked; ApplyTopmost(); SavePosition(); };
+                menu.Opening += (o, e) => onTop.Checked = alwaysOnTop;
+                menu.Items.Add(onTop);
                 menu.Items.Add(new ToolStripSeparator());
                 menu.Items.Add(L("Minimizar", "Minimize"), null, (o, e) => MinimizeByUser());
                 menu.Items.Add(L("Ocultar hasta la próxima tarea", "Hide until the next task"), null, (o, e) => CloseByUser());
@@ -504,7 +508,7 @@ namespace Jeannot
                 int h = BaseH + extraH;
                 var size = new Size(S(lw), S(h));
                 bool iconic = IsHandleCreated && IsIconic(Handle);
-                bool off = Math.Abs(ClientSize.Width - size.Width) > 2 || Math.Abs(ClientSize.Height - size.Height) > 2;   // rounding of a user drag is not a change
+                bool off = !sizing && (Math.Abs(Width - size.Width) > 2 || Math.Abs(Height - size.Height) > 2);   // rounding of a user drag is not a change
                 if (!iconic)                                // never while minimized: its position is then -32000
                 {
                     int bottom = Bottom;
@@ -512,7 +516,7 @@ namespace Jeannot
                     try
                     {
                         MinimumSize = new Size(S(LWMin), S(BaseH)); MaximumSize = new Size(S(LWMax), S(BaseH + LExtraMax));
-                        if (off) ClientSize = size;
+                        if (off) Size = size;               // borderless: the client area is the whole window
                     }
                     finally { layingOut = false; }
                     if (off && Visible) Top = bottom - Height;     // grow upwards: the bottom edge stays where it was
@@ -557,7 +561,7 @@ namespace Jeannot
                 {
                     var p = base.CreateParams;
                     p.Style |= 0x00020000 /*WS_MINIMIZEBOX*/ | 0x00080000 /*WS_SYSMENU*/;    // taskbar click minimizes / restores
-                    p.ExStyle |= 0x00040000 /*WS_EX_APPWINDOW*/ | 0x00000008 /*WS_EX_TOPMOST*/;
+                    p.ExStyle |= 0x00040000 /*WS_EX_APPWINDOW*/;
                     p.ExStyle &= ~0x00000080 /*WS_EX_TOOLWINDOW*/;
                     return p;
                 }
@@ -574,7 +578,13 @@ namespace Jeannot
             protected override void WndProc(ref Message m)
             {
                 const int WM_NCHITTEST = 0x84, WM_MOUSEACTIVATE = 0x21, WM_SIZE = 0x05, WM_DPICHANGED = 0x02E0, WM_EXITSIZEMOVE = 0x232;
-                if (m.Msg == WM_MOUSEACTIVATE && !teaching) { m.Result = new IntPtr(3); return; }   // MA_NOACTIVATE: clicks never steal the focus
+                if (m.Msg == WM_MOUSEACTIVATE && !teaching)
+                {
+                    // MA_NOACTIVATE: clicks never steal the focus, but a click brings the window in front of the others
+                    SetWindowPos(Handle, IntPtr.Zero /*HWND_TOP*/, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 /*NOSIZE|NOMOVE|NOACTIVATE*/);
+                    m.Result = new IntPtr(3); return;
+                }
+                if (m.Msg == 0x231 /*WM_ENTERSIZEMOVE*/) sizing = true;
                 if (m.Msg == TaskbarButtonCreated && TaskbarButtonCreated != 0)
                 {
                     try { var t = (ITaskbarList3)new TaskbarList(); t.HrInit(); taskbar = t; tbState = -1; tbValue = -1; } catch (Exception e) { Program.Log("taskbar progress: " + e.Message); }
@@ -590,9 +600,8 @@ namespace Jeannot
                 if (m.Msg == WM_NCHITTEST && m.Result.ToInt32() == 1 /*HTCLIENT*/)
                 {
                     var p = PointToClient(new Point((short)(m.LParam.ToInt64() & 0xFFFF), (short)((m.LParam.ToInt64() >> 16) & 0xFFFF)));
-                    int edge = Edge(p);
-                    if (edge != 0) m.Result = new IntPtr(edge);                                                   // resize by any edge
-                    else if (p.Y < S(LTitle) && !rMin.Contains(p) && !rClose.Contains(p)) m.Result = new IntPtr(2);   // HTCAPTION: drag by the title bar
+                    // the edges stay client area: the window resizes itself there (OnMouseDown/Move/Up), see DragEdge
+                    if (Edge(p) == 0 && p.Y < S(LTitle) && !rMin.Contains(p) && !rClose.Contains(p)) m.Result = new IntPtr(2);   // HTCAPTION: drag by the title bar
                 }
                 if (m.Msg == WM_SIZE)
                 {
@@ -600,7 +609,7 @@ namespace Jeannot
                     if (kind == 1 /*SIZE_MINIMIZED*/ && !selfMin) autoMinimized = false;        // the user minimized it (taskbar or _)
                     if (kind == 0 /*SIZE_RESTORED*/) { autoMinimized = false; TakeUserSize(); LayoutControls(); EnsureOnScreen(); KeepOnTop(); }
                 }
-                if (m.Msg == WM_EXITSIZEMOVE) SavePosition();
+                if (m.Msg == WM_EXITSIZEMOVE) { sizing = false; TakeUserSize(); LayoutControls(); SavePosition(); }
             }
 
             /// HTLEFT..HTBOTTOMRIGHT when the point is on a border (6 px), else 0.
@@ -613,9 +622,16 @@ namespace Jeannot
                 return 0;
             }
 
+            /// Applies the user's "always on top" choice at once (both ways).
+            void ApplyTopmost()
+            {
+                if (!IsHandleCreated) return;
+                SetWindowPos(Handle, new IntPtr(alwaysOnTop ? -1 : -2) /*HWND_TOPMOST / HWND_NOTOPMOST*/, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 | 0x0200);
+            }
+
             void KeepOnTop()
             {
-                if (!IsHandleCreated || !Visible || IsIconic(Handle)) return;
+                if (!alwaysOnTop || !IsHandleCreated || !Visible || IsIconic(Handle)) return;
                 SetWindowPos(Handle, new IntPtr(-1) /*HWND_TOPMOST*/, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 | 0x0200 /*NOSIZE|NOMOVE|NOACTIVATE|NOOWNERZORDER*/);
             }
 
@@ -629,11 +645,63 @@ namespace Jeannot
                 Hide();
             }
 
+            // -------------------------------------------------------------- resizing by the edges, done by the window itself
+            // (Windows' own sizing loop never started on this borderless window in real use)
+            int dragEdge;                                   // HTLEFT..HTBOTTOMRIGHT while the user drags an edge, else 0
+            Rectangle dragStart; Point dragMouse;
+
+            static Cursor EdgeCursor(int edge)
+            {
+                switch (edge)
+                {
+                    case 10: case 11: return Cursors.SizeWE;
+                    case 12: case 15: return Cursors.SizeNS;
+                    case 13: case 17: return Cursors.SizeNWSE;
+                    case 14: case 16: return Cursors.SizeNESW;
+                }
+                return null;
+            }
+
+            protected override void OnMouseDown(MouseEventArgs e)
+            {
+                base.OnMouseDown(e);
+                int edge = e.Button == MouseButtons.Left ? Edge(e.Location) : 0;
+                if (edge == 0) return;
+                dragEdge = edge; dragStart = Bounds; dragMouse = Cursor.Position; sizing = true; Capture = true;
+            }
+
+            protected override void OnMouseCaptureChanged(EventArgs e)
+            {
+                base.OnMouseCaptureChanged(e);
+                if (dragEdge == 0) return;                  // capture lost mid-drag (another window took it): keep what was reached
+                dragEdge = 0; sizing = false; TakeUserSize(); LayoutControls(); SavePosition();
+            }
+
+            void DragEdge()
+            {
+                var m = Cursor.Position; int dx = m.X - dragMouse.X, dy = m.Y - dragMouse.Y;
+                int minW = S(LWMin), maxW = S(LWMax), minH = S(BaseH), maxH = S(BaseH + LExtraMax);
+                int x = dragStart.X, y = dragStart.Y, w = dragStart.Width, h = dragStart.Height;
+                bool left = dragEdge == 10 || dragEdge == 13 || dragEdge == 16, right = dragEdge == 11 || dragEdge == 14 || dragEdge == 17;
+                bool top = dragEdge == 12 || dragEdge == 13 || dragEdge == 14, bottom = dragEdge == 15 || dragEdge == 16 || dragEdge == 17;
+                if (left) w = Math.Max(minW, Math.Min(maxW, dragStart.Width - dx));
+                if (right) w = Math.Max(minW, Math.Min(maxW, dragStart.Width + dx));
+                if (top) h = Math.Max(minH, Math.Min(maxH, dragStart.Height - dy));
+                if (bottom) h = Math.Max(minH, Math.Min(maxH, dragStart.Height + dy));
+                if (left) x = dragStart.Right - w;          // the opposite edge stays where it was
+                if (top) y = dragStart.Bottom - h;
+                SetBounds(x, y, w, h);
+                TakeUserSize(); LayoutControls();
+            }
+
             protected override void OnMouseMove(MouseEventArgs e)
             {
+                if (dragEdge != 0) { DragEdge(); return; }
                 base.OnMouseMove(e);
                 int h = rMin.Contains(e.Location) ? 1 : rClose.Contains(e.Location) ? 2 : (!pTeach && rLink.Contains(e.Location)) ? 3 : 0;
-                if (h != hover) { hover = h; Cursor = h == 3 ? Cursors.Hand : Cursors.Default; Invalidate(); }
+                var ec = EdgeCursor(Edge(e.Location));
+                Cursor = ec ?? (h == 3 ? Cursors.Hand : Cursors.Default);
+                if (h != hover) { hover = h; Invalidate(); }
                 ShowFullText(e.Location);
             }
 
@@ -663,6 +731,12 @@ namespace Jeannot
             protected override void OnMouseUp(MouseEventArgs e)
             {
                 base.OnMouseUp(e);
+                if (dragEdge != 0)
+                {
+                    DragEdge(); dragEdge = 0; Capture = false; sizing = false;
+                    TakeUserSize(); LayoutControls(); SavePosition();
+                    return;
+                }
                 if (e.Button != MouseButtons.Left) return;
                 if (rMin.Contains(e.Location)) MinimizeByUser();
                 else if (rClose.Contains(e.Location)) CloseByUser();
@@ -798,6 +872,7 @@ namespace Jeannot
                     {
                         PlaceWindow();
                         Show();                                     // ShowWithoutActivation: never takes the focus
+                        ApplyTopmost();                             // in front once when shown; on top for good only if the user chose it
                         everShown = true;
                     }
                     bool iconic = IsIconic(Handle);
@@ -843,6 +918,7 @@ namespace Jeannot
                     if (File.Exists(PosFile))
                     {
                         var parts = File.ReadAllText(PosFile).Split(',');
+                        if (parts.Length >= 5) alwaysOnTop = parts[4].Trim() == "1";
                         if (parts.Length >= 4)
                         {
                             lw = Math.Max(LWMin, Math.Min(LWMax, int.Parse(parts[2])));
@@ -874,7 +950,7 @@ namespace Jeannot
             void SavePosition()
             {
                 if (IsIconic(Handle)) return;
-                try { File.WriteAllText(PosFile, Location.X + "," + Location.Y + "," + lw + "," + extraH); } catch { }
+                try { File.WriteAllText(PosFile, Location.X + "," + Location.Y + "," + lw + "," + extraH + "," + (alwaysOnTop ? 1 : 0)); } catch { }
             }
 
             // -------------------------------------------------------------- painting
