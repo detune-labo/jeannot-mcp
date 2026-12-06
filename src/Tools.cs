@@ -73,9 +73,9 @@ namespace Jeannot
             if (Progress.TakeStop()) return Result.Fail(Progress.StopMessage);
             bool shown = name != "sw_progress";
             if (shown) Progress.ToolStarted(name);
-            Result r;
+            Result r = null;
             try { r = NoSw.Contains(name) || !Conn.Running ? Dispatch(name, a) : Guarded(name, a); }
-            finally { if (shown) Progress.ToolFinished(); }
+            finally { if (shown) Progress.ToolFinished(name, a, r); }
             var teach = Progress.TakeTeach();
             if (teach != null) r.Texts.Add(teach);
             return r;

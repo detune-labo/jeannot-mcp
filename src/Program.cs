@@ -5,6 +5,7 @@
 //   jeannot.exe --index [--force]    build the documentation index from the local SOLIDWORKS installation
 //   jeannot.exe --tool NAME [JSON]   call one tool from the console (testing)
 //   jeannot.exe --run FILE.cs        shortcut for --tool sw_run {"file": FILE}
+//   jeannot.exe --progress-demo     shows the progress window going through its states (no SOLIDWORKS needed)
 //   jeannot.exe --version
 //
 // Spec: https://modelcontextprotocol.io/specification
@@ -36,6 +37,11 @@ namespace Jeannot
             try
             {
                 if (args.Length >= 1 && args[0] == "--version") { stdout.WriteLine("jeannot " + Version); return 0; }
+                if (args.Length >= 1 && args[0] == "--progress-demo")
+                {
+                    Progress.Demo(s => stdout.WriteLine(s));
+                    return 0;
+                }
                 if (args.Length >= 1 && args[0] == "--index")
                 {
                     Docs.Build(args.Contains("--force"), s => stdout.WriteLine(s));
@@ -61,7 +67,7 @@ namespace Jeannot
         {
             var stdin = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false));
             Log("ready (v" + Version + ")");
-            Progress.StartTray();
+            Progress.Start();
             Docs.EnsureInBackground();
             string line;
             while ((line = stdin.ReadLine()) != null)
