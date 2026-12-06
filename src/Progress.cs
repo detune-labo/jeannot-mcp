@@ -380,6 +380,7 @@ namespace Jeannot
             Font fTitle, fTask, fBody, fSmall;
             float s = 1f;                                   // display scale
             Icon appIcon;
+            Bitmap logo;                                    // the logo drawn in the title bar (null: the icon is drawn)
 
             // what OnPaint draws (filled by Refresh_)
             string pTask = "", pStep = "", pPct = "", pInfo = "", pNote = "", pReq = "";
@@ -408,6 +409,7 @@ namespace Jeannot
                 DoubleBuffered = true;
                 SetStyle(ControlStyles.ResizeRedraw | ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint, true);
                 appIcon = MakeIcon();
+                logo = LoadLogo();
                 Icon = appIcon;
 
                 tNote = new TextBox { Visible = false, BorderStyle = BorderStyle.FixedSingle, BackColor = Color.FromArgb(37, 37, 38), ForeColor = CFg };
@@ -463,7 +465,31 @@ namespace Jeannot
                 return b;
             }
 
+            /// The logo embedded in the exe (assets/jeannot.ico, every size: Windows picks the one for the taskbar and the DPI);
+            /// a drawn "J" if it cannot be read.
             static Icon MakeIcon()
+            {
+                try
+                {
+                    using (var st = typeof(ProgressForm).Assembly.GetManifestResourceStream("jeannot.ico"))
+                        if (st != null) return new Icon(st);
+                }
+                catch (Exception e) { Program.Log("logo icon: " + e.Message); }
+                return DrawnIcon();
+            }
+
+            static Bitmap LoadLogo()
+            {
+                try
+                {
+                    using (var st = typeof(ProgressForm).Assembly.GetManifestResourceStream("jeannot-64.png"))
+                        if (st != null) using (var b = new Bitmap(st)) return new Bitmap(b);    // a copy: the stream closes
+                }
+                catch (Exception e) { Program.Log("logo image: " + e.Message); }
+                return null;
+            }
+
+            static Icon DrawnIcon()
             {
                 using (var bmp = new Bitmap(64, 64))
                 {
@@ -970,7 +996,13 @@ namespace Jeannot
 
                 // title bar
                 using (var b = new SolidBrush(CTitle)) g.FillRectangle(b, 0, 0, w, S(LTitle));
-                if (appIcon != null) g.DrawIcon(appIcon, new Rectangle(S(10), S(7), S(14), S(14)));
+                if (logo != null)
+                {
+                    g.InterpolationMode = InterpolationMode.HighQualityBicubic; g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                    g.DrawImage(logo, new Rectangle(S(8), S(6), S(16), S(16)));
+                    g.InterpolationMode = InterpolationMode.Default; g.PixelOffsetMode = PixelOffsetMode.Default;
+                }
+                else if (appIcon != null) g.DrawIcon(appIcon, new Rectangle(S(10), S(7), S(14), S(14)));
                 TextRenderer.DrawText(g, "Jeannot · SOLIDWORKS", fTitle, new Rectangle(S(30), 0, S(lw - 130), S(LTitle)), CDim, one);
                 if (hover == 4) using (var b = new SolidBrush(CHover)) g.FillRectangle(b, rMenu);
                 using (var b = new SolidBrush(hover == 4 ? CFg : CDim))        // menu button: three dots

@@ -17,12 +17,14 @@ Fixes and checks found while testing on SOLIDWORKS 2026 (Spanish UI), and a rede
   `sw_measure` and `sw_tree` work on drawings.
 - **Saving:** drawing PDFs contain every sheet; a failed save says why (file open elsewhere, read-only, path too long, extension).
 - **Status:** documentation index progress and time left (and a restart after a stale lock), knowledge counts, config source.
+- **Logo:** Jeannot's logo in the window's title bar, on its taskbar button and on `jeannot.exe` (`assets/`, embedded in
+  the exe; `tools/make-icon.ps1` rebuilds the icon from a new logo image).
 - **Knowledge:** a learned recipe with the id of a shipped one now replaces it (it was never read). New recipes:
   drawing-reading, assembly-section-hatch, dimxpert-scheme-entity-select, dimxpert-gtol-api-limits,
   dimxpert-drawing-frames-iram, toolbox-parts-from-master, iram-title-block. New guides: localized-ui, tolanalyst.
   The example config is valid JSON again (tested).
 - **Progress window:** taskbar button with the progress, never takes the focus, a normal window ("Always on top" in its
-  right-click menu, remembered), minimize/restore, dark
+  menu: the ⋯ button or a right click anywhere; remembered), minimize/restore, dark
   compact design, sharp at any scaling. No tray icon. It waits for OK at the end and links to an HTML task report
   (`%LOCALAPPDATA%\jeannot\reports\`). `--progress-demo` shows it with sample data.
   A step after Stop resumes the same task; the time left keeps the agent's estimate until half the steps are timed.
