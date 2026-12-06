@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.3.0 — unreleased
+- **Tests:** `%JEANNOT_WORKSPACE%` replaces the configured workspace (the tests save in a temporary folder).
+
 ## 0.2.1 — 2026-12-06
 Fixes and checks found while testing on SOLIDWORKS 2026 (Spanish UI), and a redesigned progress window.
 - **Add-ins:** `sw_addin` now finds add-ins registered only by CLSID with a path relative to the install folder (Toolbox Library

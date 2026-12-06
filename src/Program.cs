@@ -22,7 +22,7 @@ namespace Jeannot
 {
     public static class Program
     {
-        public const string Version = "0.2.1";
+        public const string Version = "0.3.0";
         static readonly string[] Protocols = { "2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05" };
         public static readonly JavaScriptSerializer Json = new JavaScriptSerializer { MaxJsonLength = int.MaxValue, RecursionLimit = 200 };
 

@@ -64,6 +64,9 @@ namespace Jeannot
                 }
                 break;
             }
+            // tests: %JEANNOT_WORKSPACE% replaces the workspace, so they never write into the user's folders
+            var ws = System.Environment.GetEnvironmentVariable("JEANNOT_WORKSPACE");
+            if (!string.IsNullOrEmpty(ws)) { Workspace = Path.GetFullPath(ws); Source += " (workspace from JEANNOT_WORKSPACE)"; }
         }
 
         static string Full(string p, string configFile)
