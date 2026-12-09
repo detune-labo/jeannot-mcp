@@ -1,22 +1,71 @@
 # Integration test: drives the running SOLIDWORKS (creates new documents and closes them without saving).
 #   powershell -ExecutionPolicy Bypass -File tests\integration.ps1
+# One Jeannot process (MCP over stdin/stdout) serves the whole run, so the progress window stays open and shows the
+# test as a task: one step per section, the tool being run, failures so far. Stop in the window ends the test.
 param([string]$Exe = (Join-Path $PSScriptRoot "..\bin\jeannot.exe"))
 $exe = $Exe
-$tmp = Join-Path ([IO.Path]::GetTempPath()) "jeannot-test.json"
 $fail = 0
 $unknownParams = @()
+# every file the tools write goes to one temporary workspace (emptied after each section), reports to a temporary folder
+$ws = Join-Path ([IO.Path]::GetTempPath()) ("jeannot-it-ws-" + $PID)
+$reports = Join-Path ([IO.Path]::GetTempPath()) "jeannot-it-reports"
+New-Item -ItemType Directory -Force $ws, $reports | Out-Null
+
+$psi = New-Object System.Diagnostics.ProcessStartInfo $exe
+$psi.UseShellExecute = $false; $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
+$psi.StandardOutputEncoding = [Text.Encoding]::UTF8
+$psi.EnvironmentVariables["JEANNOT_WORKSPACE"] = $ws
+$psi.EnvironmentVariables["JEANNOT_REPORTS"] = $reports
+$server = [Diagnostics.Process]::Start($psi)
+$server.BeginErrorReadLine()   # logs: read and dropped, so the pipe never fills up
+$stdin = New-Object IO.StreamWriter($server.StandardInput.BaseStream, (New-Object Text.UTF8Encoding($false)))
+$stdin.AutoFlush = $true
+$rpcId = 0
+function Rpc($method, $params) {
+    $script:rpcId++
+    $stdin.WriteLine('{"jsonrpc":"2.0","id":' + $script:rpcId + ',"method":"' + $method + '","params":' + $params + '}')
+    while ($true) {
+        $line = $server.StandardOutput.ReadLine()
+        if ($line -eq $null) { "FAIL the Jeannot process ended"; exit 1 }
+        $j = $line | ConvertFrom-Json
+        if ($j.id -eq $script:rpcId) { return $j }
+    }
+}
+Rpc "initialize" '{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"integration-test","version":"1"}}' | Out-Null
+$stdin.WriteLine('{"jsonrpc":"2.0","method":"notifications/initialized"}')
+
 function Tool($name, $json) {
-    # Arguments go through a file (--tool NAME @file): no Windows command-line quoting issues.
-    [IO.File]::WriteAllText($tmp, $json)
-    $out = & $exe --tool $name "@$tmp"
-    $text = ($out -join "`n")
+    if (-not $json) { $json = "{}" }
+    $r = Rpc "tools/call" ('{"name":"' + $name + '","arguments":' + $json + '}')
+    $text = (@($r.result.content) | Where-Object { $_.type -eq "text" } | ForEach-Object { $_.text }) -join "`n"
+    foreach ($i in @($r.result.content) | Where-Object { $_.type -eq "image" }) { $text += "`n[image] inline.png" }
+    # same contract as the console runner: a failed call sets the exit code
+    $global:LASTEXITCODE = $(if ($r.result.isError) { 1 } else { 0 })
+    if ($text -match "^STOPPED") { "STOPPED by the user in the progress window"; Stop-Test 2 }
     # every parameter used here is a real one: a warning means the tool's list of parameters is missing it
     if ($text -match "has no parameter") { $script:unknownParams += "$name $json" }
     return $text
 }
 function Check($label, $ok, $detail) { if ($ok) { "PASS $label" } else { "FAIL $label`n$detail"; $script:fail++ } }
+$examples = @(Get-ChildItem (Join-Path $PSScriptRoot "..\examples") -Filter *.jsonl)
+$sections = 12 + $examples.Count
+$section = 0
+function Section($title) {
+    $script:section++
+    "== $title"
+    $t = ($title -replace '\s*\(.*$', '') + $(if ($script:fail) { " ($($script:fail) failure(s) so far)" } else { "" })
+    Tool "sw_progress" ('{"step":' + $script:section + ',"text":' + ($t | ConvertTo-Json) + '}') | Out-Null
+}
+function Clear-Ws { Get-ChildItem $ws -Force -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue }
+function Stop-Test($code) {
+    try { Tool "sw_progress" '{"done":true}' | Out-Null } catch { }
+    $stdin.Close(); if (-not $server.WaitForExit(15000)) { $server.Kill() }
+    Remove-Item $ws -Recurse -Force -ErrorAction SilentlyContinue
+    exit $code
+}
+Tool "sw_progress" ('{"task":"Jeannot integration test","total":' + $sections + ',"eta_s":600}') | Out-Null
 
-"== sw_image (no SOLIDWORKS needed)"
+Section "sw_image (no SOLIDWORKS needed)"
 $imgDir = Join-Path ([IO.Path]::GetTempPath()) ("jeannot-image-test-" + $PID)
 New-Item -ItemType Directory -Force $imgDir | Out-Null
 Add-Type -AssemblyName System.Drawing
@@ -60,8 +109,8 @@ $sf = Join-Path $env:LOCALAPPDATA "jeannot\image-scales.txt"
 if (Test-Path $sf) { $keep = @(Get-Content $sf -Encoding UTF8 | Where-Object { $_ -notlike "*jeannot-image-test-*" }); [IO.File]::WriteAllLines($sf, [string[]]$keep) }
 Remove-Item $imgDir -Recurse -Force -ErrorAction SilentlyContinue
 
-foreach ($f in Get-ChildItem (Join-Path $PSScriptRoot "..\examples") -Filter *.jsonl) {
-    "== $($f.Name)"
+foreach ($f in $examples) {
+    Section "$($f.Name)"
     foreach ($line in Get-Content $f.FullName) {
         $c = $line | ConvertFrom-Json
         $json = $c.args | ConvertTo-Json -Depth 20 -Compress
@@ -78,7 +127,7 @@ foreach ($f in Get-ChildItem (Join-Path $PSScriptRoot "..\examples") -Filter *.j
     Tool "sw_file" '{"action":"close"}' | Out-Null
 }
 
-"== selection by shape (plate 80x50x12 with a bore of 20; independent of the template's orientation)"
+Section "selection by shape (plate 80x50x12 with a bore of 20; independent of the template's orientation)"
 foreach ($line in Get-Content (Join-Path $PSScriptRoot "..\examples\plate-with-bore.jsonl") | Select-Object -First 3) {
     $c = $line | ConvertFrom-Json; Tool $c.tool ($c.args | ConvertTo-Json -Depth 20 -Compress) | Out-Null
 }
@@ -99,10 +148,7 @@ $o = Count '[{"face":"cylinder","diameter":21}]'
 Check "nothing matches: says so" ($o -match "no faces of type cylinder, .{1,3}21mm found") $o
 Tool "sw_file" '{"action":"close"}' | Out-Null
 
-"== sw_dimxpert (a turned disc, diameter 60 x 10 with a bore of 20, saved in a temporary workspace)"
-$ws = Join-Path ([IO.Path]::GetTempPath()) ("jeannot-dx-test-" + $PID)
-New-Item -ItemType Directory -Force $ws | Out-Null
-$env:JEANNOT_WORKSPACE = $ws
+Section "sw_dimxpert (a turned disc, diameter 60 x 10 with a bore of 20, saved in a temporary workspace)"
 Tool "sw_file" '{"action":"new","kind":"part","units":"mm"}' | Out-Null
 Tool "sw_sketch" '{"entities":[{"id":"o","circle":[0,0,30]},{"id":"i","circle":[0,0,10]}],"relations":[["coincident","o.center","origin"]],"dims":[{"of":["o"],"value":60},{"of":["i"],"value":20}],"name":"Disc"}' | Out-Null
 Tool "sw_call" '{"target":"doc/FeatureManager","method":"FeatureExtrusion3","select":[{"name":"Disc"}],"args":{"Sd":true,"T1":"swEndCondBlind","D1":"10mm","Merge":true,"UseFeatScope":true,"UseAutoSelect":true}}' | Out-Null
@@ -135,16 +181,12 @@ Check "delete: nothing matching is refused, nothing deleted" ($LASTEXITCODE -ne 
 $o = Tool "sw_dimxpert" '{"action":"clean"}'
 Check "clean deletes and saves" ($o -match "deleted \d+ annotation" -and $o -match "saved ") $o
 Tool "sw_file" '{"action":"close"}' | Out-Null
-Remove-Item Env:\JEANNOT_WORKSPACE
-Remove-Item $ws -Recurse -Force -ErrorAction SilentlyContinue
+Clear-Ws
 
-"== sw_toolbox (ISO 4014 M6x30 and M8x40 in one file, a configuration each, in a temporary workspace)"
+Section "sw_toolbox (ISO 4014 M6x30 and M8x40 in one file, a configuration each, in a temporary workspace)"
 $o = Tool "sw_toolbox" '{"action":"browse","query":"4014"}'
 $tbData = ($LASTEXITCODE -eq 0)
 if (-not $tbData) { "SKIP Toolbox data not found: $o" } else {
-    $ws = Join-Path ([IO.Path]::GetTempPath()) ("jeannot-tb-test-" + $PID)
-    New-Item -ItemType Directory -Force $ws | Out-Null
-    $env:JEANNOT_WORKSPACE = $ws
     $o = Tool "sw_toolbox" '{"action":"sizes","standard":"ISO","part":"4014"}'
     Check "sizes of ISO 4014" ($o -match "M6, M8, M10") $o
     $o = Tool "sw_toolbox" '{"action":"make","standard":"ISO","part":"4014","size":"M6","Length":25}'
@@ -171,7 +213,19 @@ if (-not $tbData) { "SKIP Toolbox data not found: $o" } else {
     $o = Tool "sw_toolbox" '{"action":"make","standard":"ISO","part":"4014","size":"M8","Length":40,"assembly":"bolted"}'
     $o2 = Tool "sw_toolbox" '{"action":"make","standard":"ISO","part":"4032","size":"M8","assembly":"bolted"}'
     Check "bolt and nut inserted into the assembly with their configuration" ($o -match "inserted as" -and $o2 -match "inserted as") ($o + "`n" + $o2)
+    Check "the first component (the base) is fixed, the next one floats" ($o -match "fixed \(first component" -and $o2 -match "floating") ($o + "`n" + $o2)
     Tool "sw_file" '{"action":"activate","path":"bolted.SLDASM"}' | Out-Null
+    # place the nut with mates found by shape: on the bolt's axis, its bearing face 25 mm from the head's
+    $o = Tool "sw_mate" '{"action":"add","type":"concentric","a":{"face":"cylinder","diameter":8,"component":"Hexagon head bolt ISO 4014-1"},"b":{"face":"cylinder","diameter":6.8,"component":"Hexagon nut ISO 4032-1"},"name":"Nut axis"}'
+    Check "concentric mate between the bolt and the nut" ($o -match "mate Nut axis: concentric" -and $o -notmatch "OVER") $o
+    $o = Tool "sw_mate" '{"action":"add","type":"distance","distance":25,"a":{"face":"plane","normal":"+X","offset":-17.35,"component":"Hexagon head bolt ISO 4014-1"},"b":{"face":"plane","normal":"-X","largest":true,"component":"Hexagon nut ISO 4032-1"},"name":"Grip"}'
+    Check "distance mate: the nut is still free to turn on the bolt" ($o -match "mate Grip: distance .* = 25" -and $o -match "ISO 4032-1: under-defined") $o
+    $o = Tool "sw_check" '{"interference":true}'
+    Check "no interference; the thread overlap is a fastener interference" ($o -match "no interferences" -and $o -match "fastener interferences .*: 1 pair") $o
+    $o = Tool "sw_mate" '{"action":"add","type":"coincident","a":{"face":"plane","normal":"+X","offset":-17.35,"component":"Hexagon head bolt ISO 4014-1"},"b":{"face":"plane","normal":"-X","largest":true,"component":"Hexagon nut ISO 4032-1"},"name":"Bad"}'
+    Check "a mate that over-defines is named, with the one it conflicts with" ($o -match "OVER-DEFINED by: mate Bad" -and $o -match "in conflict: Grip") $o
+    $o = Tool "sw_mate" '{"action":"delete","name":"Bad"}'
+    Check "deleting it leaves the assembly sound" ($o -match "deleted Bad" -and $o -notmatch "OVER-DEFINED|ERROR") $o
     Tool "sw_file" '{"action":"save"}' | Out-Null
     Tool "sw_drawing" '{"action":"new","size":"A3","scale":"2:1","model":"bolted.SLDASM","views":[{"view":"front","at":[280,170]}]}' | Out-Null
     Tool "sw_drawing" '{"action":"section","from":1,"label":"A","at":[120,170]}' | Out-Null
@@ -182,14 +236,10 @@ if (-not $tbData) { "SKIP Toolbox data not found: $o" } else {
     $o = Tool "sw_drawing" '{"action":"balloons","view":1}'
     Check "balloons: one per part" ($o -match "^2 balloon") $o
     Tool "sw_file" '{"action":"close","all":true}' | Out-Null
-    Remove-Item Env:\JEANNOT_WORKSPACE
-    Remove-Item $ws -Recurse -Force -ErrorAction SilentlyContinue
+    Clear-Ws
 }
 
-"== sw_drawing (the disc with DimXpert on an A3 sheet: view, section, imported annotations, frame, datum, PDF)"
-$ws = Join-Path ([IO.Path]::GetTempPath()) ("jeannot-dw-test-" + $PID)
-New-Item -ItemType Directory -Force $ws | Out-Null
-$env:JEANNOT_WORKSPACE = $ws
+Section "sw_drawing (the disc with DimXpert on an A3 sheet: view, section, imported annotations, frame, datum, PDF)"
 Tool "sw_file" '{"action":"new","kind":"part","units":"mm"}' | Out-Null
 Tool "sw_sketch" '{"entities":[{"id":"o","circle":[0,0,30]},{"id":"i","circle":[0,0,10]}],"relations":[["coincident","o.center","origin"]],"dims":[{"of":["o"],"value":60},{"of":["i"],"value":20}],"name":"Disc"}' | Out-Null
 Tool "sw_call" '{"target":"doc/FeatureManager","method":"FeatureExtrusion3","select":[{"name":"Disc"}],"args":{"Sd":true,"T1":"swEndCondBlind","D1":"10mm","Merge":true,"UseFeatScope":true,"UseAutoSelect":true}}' | Out-Null
@@ -231,10 +281,9 @@ Check "drawing and PDF saved in the workspace" ((Test-Path (Join-Path $ws "disc.
 $o = Tool "sw_check" '{}'
 Check "sw_check on the drawing: no dangling annotations" ($o -notmatch "dangling") $o
 Tool "sw_file" '{"action":"close","all":true}' | Out-Null
-Remove-Item Env:\JEANNOT_WORKSPACE
-Remove-Item $ws -Recurse -Force -ErrorAction SilentlyContinue
+Clear-Ws
 
-"== over-defined sketch"
+Section "over-defined sketch"
 Tool "sw_file" '{"action":"new","kind":"part","units":"mm"}' | Out-Null
 $o = Tool "sw_sketch" '{"entities":[{"id":"l","line":[0,0,50,0]},{"id":"m","line":[0,10,50,10]}],"relations":[["horizontal","l"],["horizontal","m"],["perpendicular","l","m"]]}'
 Check "sw_sketch reports it and names the relation that broke it" ($o -match "OverConstrained" -and $o -match "over-defined by: relation sgPERPENDICULAR on l,m") $o
@@ -242,7 +291,7 @@ $o = Tool "sw_check" "{}"
 Check "sw_check reports it" ($o -match "SKETCH OverConstrained") $o
 Tool "sw_file" '{"action":"close"}' | Out-Null
 
-"== sketch messages"
+Section "sketch messages"
 Tool "sw_file" '{"action":"new","kind":"part","units":"mm"}' | Out-Null
 $o = Tool "sw_sketch" '{"entities":[{"id":"a","line":[0,0,0,60]},{"id":"b","line":[0,60,100,60]}],"relations":[["coincident","a.start","origin"],["coincident","a.end","b.start"],["vertical","a"],["horizontal","b"]],"dims":[{"of":["b"],"value":100,"name":"Width"},{"of":["a"],"value":60,"name":"Height"}],"name":"L profile"}'
 Check "dimensions reported with the sketch's final name" ($o -match "dim Width@L profile@" -and $o -notmatch "@Croquis\d|@Sketch\d") $o
@@ -252,29 +301,30 @@ $o = Tool "sw_sketch" '{"entities":[{"id":"l","line":[0,0,30,0]}],"relations":[[
 Check "a dimension made driven is reported" ($o -match "dim L2@Twice@\S+ = 30\s+<- driven" -and $o -notmatch "L1@Twice@\S+ = 30\s+<- driven") $o
 Tool "sw_file" '{"action":"close"}' | Out-Null
 
-"== modal dialog guard"
+Section "modal dialog guard"
 # A modal message box blocks the API call until someone answers it: the guard must answer it within seconds.
 $o = Tool "sw_run" '{"code":"int r=swApp.SendMsgToUser2(\"jeannot test dialog\", (int)swMessageBoxIcon_e.swMbWarning, (int)swMessageBoxBtn_e.swMbOkCancel); P(\"answer \"+(swMessageBoxResult_e)r);"}'
 Check "dialog cancelled, call returned" ($o -match "answer swMbHitCancel" -and $o -match "pressed") $o
 
-"== add-in catalogue"
+Section "add-in catalogue"
 # Built-in add-ins registered under HKLM\SOFTWARE\SolidWorks\Applications (Routing, Utilities) must be listed; translators must not.
-$o = (& $exe --tool sw_addin) -join "`n"
+$o = Tool "sw_addin" "{}"
 $apps = Get-ChildItem 'HKLM:\SOFTWARE\SolidWorks\Applications' -ErrorAction SilentlyContinue | ForEach-Object { $_.PSChildName }
 if ($apps -contains "SOLIDWORKS Routing") { Check "Routing listed" ($o -match "SOLIDWORKS Routing") $o }
 Check "translators not listed as add-ins" (-not ($o -match "SldTrans|SOLIDWORKS DXF3D|SOLIDWORKS Inventor")) $o
 
-"== simulation (skipped without a Simulation license)"
-if ((& $exe --tool sw_addin) -match "Simulation") {
+Section "simulation (skipped without a Simulation license)"
+if ((Tool "sw_addin" "{}") -match "Simulation") {
     Tool "sw_file" '{"action":"new","kind":"part","units":"mm"}' | Out-Null
-    $o = (& $exe --run (Join-Path $PSScriptRoot "..\examples\simulation-cantilever.cs")) -join "`n"
+    $o = Tool "sw_run" ('{"file":' + ((Join-Path $PSScriptRoot "..\examples\simulation-cantilever.cs") | ConvertTo-Json) + '}')
     $m = [regex]::Match($o, "URES max ([0-9.]+) mm.*von Mises max ([0-9.]+) MPa")
     Check "cantilever matches beam theory (5%)" ($m.Success -and [math]::Abs([double]$m.Groups[1].Value - 0.075) -lt 0.00375 -and [math]::Abs([double]$m.Groups[2].Value - 30) -lt 1.5) $o
     Tool "sw_file" '{"action":"close"}' | Out-Null
 }
 
-"== parameters"
+Section "parameters"
 Check "no call above was told it used an unknown parameter" ($unknownParams.Count -eq 0) ($unknownParams -join "`n")
 
-Remove-Item $tmp -ErrorAction SilentlyContinue
-if ($fail) { "$fail failure(s)"; exit 1 } else { "all passed" }
+Tool "sw_progress" ('{"step":' + $sections + ',"text":' + ($(if ($fail) { "$fail failure(s)" } else { "all passed" }) | ConvertTo-Json) + '}') | Out-Null
+"report of this run: $reports"
+if ($fail) { "$fail failure(s)"; Stop-Test 1 } else { "all passed"; Stop-Test 0 }

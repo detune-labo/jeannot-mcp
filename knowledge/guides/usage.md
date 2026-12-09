@@ -135,6 +135,24 @@ Reads the Toolbox database (`swbrowser.sldedb`, read-only) and the masters; the 
    - Bearing masters keep a "Clipboard" sketch that only holds counts: `sw_check` reports it under-defined; it comes
      from the master.
 
+## 1e2. Assemblies: `sw_mate`
+Place components with mates, by geometry, never where they happened to land.
+1. **The base part is the only fixed component**: the first component inserted into an assembly (`sw_mate action=insert
+   path=…`, or `sw_toolbox … assembly=`) stays fixed; every later one floats. `action=fix` / `float` change it;
+   `list` warns when more than one component is fixed.
+2. `action=add type=coincident|concentric|parallel|perpendicular|tangent|distance|angle a={…} b={…}`, each reference one of:
+   - a face or edge by shape, in assembly coordinates: `{"face":"cylinder","diameter":8,"component":"Bolt-1"}`,
+     `{"face":"plane","normal":"+X","offset":-17.35,"component":"Bolt-1"}` (several matches → the candidates are listed);
+   - a component's base plane `{"plane":"top","component":"Bolt-1"}`, or an assembly plane `{"plane":"front"}`.
+   `distance=` / `angle=` (degrees), `align=aligned|anti_aligned|closest`, `flip=true`, `name=` (give names that say
+   the intent: "Nut axis", "Grip").
+3. The answer gives the state of the components it moved (`fixed`, `fully defined`, `under-defined`). A part that must
+   turn (a nut on a bolt, a shaft in a bearing) legitimately stays under-defined in that rotation.
+4. A mate that over-defines the assembly is reported as `OVER-DEFINED by: mate X`, with the mates `in conflict`:
+   remove it with `action=delete name=X` or change it. `action=list` shows every mate with its errors.
+5. Check with `sw_check interference=true`: interferences between mated fasteners (a Toolbox nut's hole is modelled at
+   the tap-drill size, so it overlaps the bolt along the thread) are listed apart as expected fastener interferences.
+
 ## 1f. Drawings: `sw_drawing`
 Works on the target drawing. Sheet points are mm from the sheet's lower left corner; a view is placed by the centre of
 its outline; model points are mm in the model's coordinates (mapped through the view). Views are named by the names
@@ -252,5 +270,5 @@ its outline; model points are mm in the model's coordinates (mapped through the 
 - `sw_docs_search`: `snippets=true` (a text snippet per hit). `sw_docs_read`: `max` (chars, default 6000). `sw_docs_toc`: `max` (entries).
 - `sw_api_reflect`: `limit` (lines, default 60). `sw_inspect`: `as` (view as an interface), `methods=true`, `limit`.
 - `sw_call`: `as` (interface). `sw_run`: `max` (output chars). `sw_command`: `module` (macro module).
-- `sw_progress`: `teach_wait_s` (seconds to wait for the user, default 600).
+- `sw_progress`: `teach_wait_s` (seconds to wait for the user, default 600). `sw_mate`: `lock_rotation=true` (concentric).
 - `sw_tree`: `limit`. `sw_check`: `limit` (interfering pairs listed, default 20). `sw_view`: `clean=false` keeps sketches/planes visible; on drawings `region=[x1,y1,x2,y2]` (sheet mm) zooms in to read details. `sw_journal`: `lines`, `raw=true`. `sw_learn`: `tags`.

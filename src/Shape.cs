@@ -213,7 +213,7 @@ namespace Jeannot
             c.Root = tr(c.Root, true); c.Center = tr(c.Center, true); c.Dir = tr(c.Dir, false);
         }
 
-        static Component2 FindComponent(AssemblyDoc asm, string name)
+        internal static Component2 FindComponent(AssemblyDoc asm, string name)
         {
             var comps = ((object[])asm.GetComponents(false) ?? new object[0]).Cast<Component2>().ToList();
             return comps.FirstOrDefault(x => string.Equals(x.Name2, name, StringComparison.OrdinalIgnoreCase))
@@ -253,14 +253,14 @@ namespace Jeannot
 
         // ------------------------------------------------------------------ small helpers
         /// A length in document units; text with a unit ("20mm") is converted, text without one is document units too.
-        static double Len(object o, double um)
+        internal static double Len(object o, double um)
         {
             var s = o as string;
             double d;
             if (s != null && !double.TryParse(s.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out d)) return (double)Reflect.Convert(o, typeof(double));
             return Convert.ToDouble(s != null ? (object)s.Trim() : o, CultureInfo.InvariantCulture) * um;
         }
-        static double[] Point(object o, double um)
+        internal static double[] Point(object o, double um)
         {
             var a = ((System.Collections.IEnumerable)o).Cast<object>().Select(x => Len(x, um)).ToArray();
             return a.Length == 3 ? a : null;

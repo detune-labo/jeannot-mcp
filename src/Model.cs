@@ -729,20 +729,33 @@ namespace Jeannot
                 {
                     var idm = asm.InterferenceDetectionManager;
                     idm.TreatCoincidenceAsInterference = false;
-                    int k = idm.GetInterferenceCount();
-                    sb.Append(k == 0 ? "no interferences\n" : k + " INTERFERENCE(S)");
-                    if (k > 0)
+                    // Fasteners (Toolbox bolts, nuts…): the nut's hole is modelled at the tap-drill size, so a nut on a bolt always
+                    // "interferes" along the thread. SOLIDWORKS flags these as fastener interferences: report them apart.
+                    idm.CreateFastenersFolder = true;
+                    var all = ((object[])idm.GetInterferences() ?? new object[0]).Cast<IInterference>().ToList();
+                    Func<IEnumerable<IInterference>, List<Tuple<string, double, int>>> group = list => list
+                        .Select(i => new { Key = string.Join(" × ", ((object[])i.Components).Cast<Component2>().Select(c => c.Name2).OrderBy(x => x, StringComparer.OrdinalIgnoreCase)), Vol = i.Volume * 1e9 })
+                        .GroupBy(x => x.Key).Select(g => Tuple.Create(g.Key, g.Sum(x => x.Vol), g.Count()))
+                        .OrderByDescending(x => x.Item2).ToList();
+                    // One line per pair of components (largest volume first): a bolt through a plate is one problem, not six.
+                    var pairs = group(all.Where(i => !i.IsFastener));
+                    var fasteners = group(all.Where(i => i.IsFastener));
+                    int k = all.Count(i => !i.IsFastener);
+                    int max = limit <= 0 ? 20 : limit;
+                    if (k == 0) sb.Append("no interferences\n");
+                    else
                     {
-                        // One line per pair of components (largest volume first): a bolt through a plate is one problem, not six.
-                        var pairs = ((object[])idm.GetInterferences() ?? new object[0]).Cast<IInterference>()
-                            .Select(i => new { Key = string.Join(" × ", ((object[])i.Components).Cast<Component2>().Select(c => c.Name2).OrderBy(x => x, StringComparer.OrdinalIgnoreCase)), Vol = i.Volume * 1e9 })
-                            .GroupBy(x => x.Key).Select(g => new { g.Key, Vol = g.Sum(x => x.Vol), N = g.Count() })
-                            .OrderByDescending(x => x.Vol).ToList();
-                        int max = limit <= 0 ? 20 : limit;
-                        sb.Append(" between ").Append(pairs.Count).Append(" pair(s) of components\n");
+                        sb.Append(k).Append(" INTERFERENCE(S) between ").Append(pairs.Count).Append(" pair(s) of components\n");
                         foreach (var p in pairs.Take(max))
-                            sb.Append("  ").Append(p.Key).Append(" vol ").Append(N(p.Vol)).Append(" mm³").Append(p.N > 1 ? " (" + p.N + " regions)" : "").Append('\n');
+                            sb.Append("  ").Append(p.Item1).Append(" vol ").Append(N(p.Item2)).Append(" mm³").Append(p.Item3 > 1 ? " (" + p.Item3 + " regions)" : "").Append('\n');
                         if (pairs.Count > max) sb.Append("  … ").Append(pairs.Count - max).Append(" more pair(s) (raise limit)\n");
+                    }
+                    if (fasteners.Count > 0)
+                    {
+                        sb.Append("fastener interferences (thread overlap of mated fasteners, expected): ").Append(fasteners.Count).Append(" pair(s)\n");
+                        foreach (var p in fasteners.Take(max))
+                            sb.Append("  ").Append(p.Item1).Append(" vol ").Append(N(p.Item2)).Append(" mm³\n");
+                        if (fasteners.Count > max) sb.Append("  … ").Append(fasteners.Count - max).Append(" more\n");
                     }
                     idm.Done();
                 }

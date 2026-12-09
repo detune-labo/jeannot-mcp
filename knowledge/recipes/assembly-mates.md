@@ -1,6 +1,11 @@
 # Assemblies: insert components, fix the base, mates chosen by geometry, interference check
 Status: verified on SOLIDWORKS 2026 (34.0.0)
 
+**Use the tool first:** `sw_mate` (insert / add / list / delete; guide/usage §1e2) does all of this without code. The
+API below is for what it does not cover (gear, cam, screw mates…).
+
+Only the base part (the first component) is fixed; every other component is placed with mates, never fixed where it landed.
+
 ## Insert
 ```csharp
 int e = 0, w = 0;
@@ -37,6 +42,8 @@ var mate = asm.AddMate5((int)swMateType_e.swMateCONCENTRIC, (int)swMateAlign_e.s
 
 ## Check
 `sw_check interference=true`: fixed/under-defined component counts and interferences (coincident faces are not counted).
+Fasteners: a Toolbox nut's hole is the tap-drill size, so a nut on its bolt overlaps along the thread. With
+`IInterferenceDetectionMgr.CreateFastenersFolder = true`, `IInterference.IsFastener` marks those; `sw_check` lists them apart.
 A rotating part legitimately stays under-defined (one free rotation).
 
 ## Sources

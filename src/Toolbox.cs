@@ -348,8 +348,9 @@ namespace Jeannot
                 else
                 {
                     app.ActivateDoc3(asm.GetTitle(), false, 0, ref e);
+                    bool first = ((object[])((AssemblyDoc)asm).GetComponents(true) ?? new object[0]).Length == 0;
                     var comp = ((AssemblyDoc)asm).AddComponent5(path, (int)swAddComponentConfigOptions_e.swAddComponentConfigOptions_CurrentSelectedConfig, "", false, cfgName, 0, 0, 0);
-                    sb.Append(comp == null ? "\ncould not insert it into " + asm.GetTitle() : "\ninserted as " + comp.Name2 + " in " + asm.GetTitle() + " (at the origin: mate it)");
+                    sb.Append(comp == null ? "\ncould not insert it into " + asm.GetTitle() : "\ninserted as " + comp.Name2 + " in " + asm.GetTitle() + " at the origin: " + Mates.Ground(asm, (AssemblyDoc)asm, comp, first));
                     Conn.SetCurrent(asm);
                 }
             }

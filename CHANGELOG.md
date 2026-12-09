@@ -1,6 +1,13 @@
 # Changelog
 
 ## 0.3.0 — unreleased
+- **`sw_mate`, assembly mates by geometry (found in the start-up tests, 9/12):** insert a component (the first one is
+  the fixed base part, every later one floats, also through `sw_toolbox assembly=`), add coincident, concentric,
+  parallel, perpendicular, tangent, distance and angle mates between faces/edges selected by shape or base planes of
+  the assembly or a component, list components and mates, delete a mate. A mate that over-defines is named with the
+  mates it conflicts with. `sw_check interference=true` lists fastener (thread) interferences apart from real ones.
+- **The integration test runs as one task in the progress window:** one Jeannot process over MCP for the whole run,
+  a step per section, Stop ends the test; one temporary workspace and report folder.
 - **Clearer sketch and drawing messages:** an over-defined sketch names the relation or dimension that broke it
   (`over-defined by: …`) and lists the ones `in conflict`; a dimension SOLIDWORKS silently made driven (reference)
   because it would over-define the sketch is flagged `<- driven`; dimensions are reported with the sketch's final name;
