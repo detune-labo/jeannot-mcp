@@ -385,6 +385,7 @@ namespace Jeannot
             // what OnPaint draws (filled by Refresh_)
             string pTask = "", pStep = "", pPct = "", pInfo = "", pNote = "", pReq = "";
             List<TaskLog.Ev> pHist = new List<TaskLog.Ev>();
+            int histScroll, histContentH;   // history scrolled with the mouse wheel (px from the newest), and its full height
             readonly ToolTip tipText;                       // full text of a line cut with "…"
             int tipZone = -1;
             double pFrac; bool pMarquee, pTeach, pFinished; Color pDot, pBar;
@@ -616,6 +617,18 @@ namespace Jeannot
                     menu.Show(Cursor.Position); return;       // the title bar shows the same menu, not the system one
                 }
                 if (m.Msg == 0x231 /*WM_ENTERSIZEMOVE*/) sizing = true;
+                if (m.Msg == 0x020A /*WM_MOUSEWHEEL*/ && extraH > 0)
+                {
+                    // the wheel over the history scrolls back to older steps (Windows sends it to the window under the cursor)
+                    long lp = m.LParam.ToInt64();
+                    var p = PointToClient(new Point((short)(lp & 0xFFFF), (short)((lp >> 16) & 0xFFFF)));
+                    if (HistRect().Contains(p))
+                    {
+                        int delta = (short)((m.WParam.ToInt64() >> 16) & 0xFFFF);
+                        ScrollHistory(-delta * S(45) / 120);
+                        m.Result = IntPtr.Zero; return;
+                    }
+                }
                 if (m.Msg == TaskbarButtonCreated && TaskbarButtonCreated != 0)
                 {
                     try { var t = (ITaskbarList3)new TaskbarList(); t.HrInit(); taskbar = t; tbState = -1; tbValue = -1; } catch (Exception e) { Program.Log("taskbar progress: " + e.Message); }
@@ -881,7 +894,7 @@ namespace Jeannot
                     tState = teach ? TBPF_PAUSED : stopping ? TBPF_PAUSED : (pMarquee && task != null) ? TBPF_INDETERMINATE : task != null ? TBPF_NORMAL : TBPF_NOPROGRESS;
                     tValue = (long)Math.Round(pFrac * 1000);
                 }
-                pHist = extraH > 0 ? TaskLog.Recent(80) : new List<TaskLog.Ev>();
+                pHist = extraH > 0 ? TaskLog.Recent(400) : new List<TaskLog.Ev>();
                 Text = pTask.Length > 0 && pTask != "Jeannot · SOLIDWORKS" ? "Jeannot · " + pTask : "Jeannot";
                 tNote.Visible = teach;
                 bDone.Visible = teach; bCancel.Visible = teach;
@@ -1064,12 +1077,41 @@ namespace Jeannot
             /// Newest first: steps, every tool call with its time, notices and errors, each with its whole text (wrapped).
             /// The history, one group per step (newest step first): the step, then what ran during it, indented and dimmer,
             /// in the order it happened. A finished step without Jeannot tools says so: that work was done outside SOLIDWORKS.
+            void ScrollHistory(int dy)
+            {
+                var r = HistRect();
+                int v = Math.Max(0, Math.Min(histScroll + dy, Math.Max(0, histContentH - r.Height)));
+                if (v != histScroll) { histScroll = v; Invalidate(); }
+            }
+
             void DrawHistory(Graphics g)
             {
                 var r = HistRect();
                 if (r.Height < S(16)) return;
                 using (var pen = new Pen(CBorder)) g.DrawLine(pen, r.Left, r.Top - S(4), r.Right, r.Top - S(4));
-                if (pHist.Count == 0) { TextRenderer.DrawText(g, L("Sin actividad todavía.", "No activity yet."), fSmall, r, CDim, HistWrap); return; }
+                if (pHist.Count == 0) { histScroll = 0; TextRenderer.DrawText(g, L("Sin actividad todavía.", "No activity yet."), fSmall, r, CDim, HistWrap); return; }
+                var area = new Rectangle(r.Left, r.Top, r.Width - S(6), r.Height);   // room on the right for the scroll bar
+                g.SetClip(r);
+                int before = histContentH;
+                DrawGroups(g, r.Top - histScroll, area);
+                // newer events are added above: while the user reads older ones, keep them where they were
+                if (histScroll > 0 && before > 0 && histContentH > before) { histScroll += histContentH - before; Invalidate(); }
+                g.ResetClip();
+                // clamp (the history may have shrunk) and show where the view is when it does not all fit
+                int max = Math.Max(0, histContentH - r.Height);
+                if (histScroll > max) { histScroll = max; Invalidate(); }
+                if (histContentH > r.Height)
+                {
+                    int th = Math.Max(S(16), r.Height * r.Height / histContentH);
+                    int ty = r.Top + (int)((long)(r.Height - th) * histScroll / Math.Max(1, max));
+                    using (var b = new SolidBrush(CBorder)) g.FillRectangle(b, r.Right - S(3), r.Top, S(3), r.Height);
+                    using (var b = new SolidBrush(CDim)) g.FillRectangle(b, r.Right - S(3), ty, S(3), th);
+                }
+            }
+
+            /// Draws every group from y = top (lines outside the area are measured, not drawn) and records the full height.
+            void DrawGroups(Graphics g, int top, Rectangle r)
+            {
 
                 var groups = new List<List<TaskLog.Ev>>();
                 List<TaskLog.Ev> cur = null;
@@ -1079,7 +1121,7 @@ namespace Jeannot
                     if (e.Kind == "step" || cur == null) { cur = new List<TaskLog.Ev>(); groups.Add(cur); }
                     cur.Add(e);
                 }
-                int y = r.Top;
+                int y = top;
                 for (int gi = groups.Count - 1; gi >= 0; gi--)
                 {
                     var grp = groups[gi];
@@ -1105,18 +1147,19 @@ namespace Jeannot
                     }
                     y += S(3);                                      // a little air between steps
                 }
+                histContentH = y - top;
             }
 
             const TextFormatFlags HistWrap = TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix | TextFormatFlags.TextBoxControl;
 
-            /// One history line: the time, then the text (wrapped) with an optional dim tail. False when the area is full.
+            /// One history line: the time, then the text (wrapped) with an optional dim tail; out of view it is only measured.
             bool HistLine(Graphics g, Rectangle r, ref int y, int indent, DateTime t, string text, string tail, Color c)
             {
                 int tw = S(52), x = r.Left + tw + indent, w = r.Width - tw - indent;
                 var size = TextRenderer.MeasureText(g, text + tail, fSmall, new Size(w, int.MaxValue), HistWrap);
-                if (y + Math.Min(size.Height, S(15)) > r.Bottom) return false;
+                if (y + size.Height < r.Top || y > r.Bottom) { y += size.Height + S(2); return true; }   // out of view: only measured
                 TextRenderer.DrawText(g, t.ToLocalTime().ToString("HH:mm:ss"), fSmall, new Rectangle(r.Left, y, tw, S(15)), CDim, TextFormatFlags.NoPrefix);
-                var box = new Rectangle(x, y, w, Math.Min(size.Height, r.Bottom - y));
+                var box = new Rectangle(x, y, w, size.Height);
                 if (tail.Length == 0) TextRenderer.DrawText(g, text, fSmall, box, c, HistWrap | TextFormatFlags.EndEllipsis);
                 else
                 {

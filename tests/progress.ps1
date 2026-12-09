@@ -99,14 +99,23 @@ $r = New-Object JW+RECT; [JW]::GetWindowRect($h, [ref]$r) | Out-Null
 $w0 = $r.R - $r.L; $h0 = $r.B - $r.T
 $saved = [Windows.Forms.Cursor]::Position
 $lp = [IntPtr]((60 -shl 16) -bor 2)                                         # client point (2, 60): on the left edge
-[JW]::SetCursorPos($r.L + 2, $r.T + 60) | Out-Null
-[JW]::SendMessage($h, 0x201, [IntPtr]1, $lp) | Out-Null                     # WM_LBUTTONDOWN
-Start-Sleep -Milliseconds 200
-[JW]::SetCursorPos($r.L - 148, $r.T + 60) | Out-Null
-[JW]::SendMessage($h, 0x200, [IntPtr]1, $lp) | Out-Null                     # WM_MOUSEMOVE
-Start-Sleep -Milliseconds 200
-[JW]::SendMessage($h, 0x202, [IntPtr]::Zero, $lp) | Out-Null                # WM_LBUTTONUP
-Start-Sleep -Milliseconds 300
+# The drag moves the real cursor: a person using the mouse at that moment spoils it. Say so, notice it, and try again.
+"   (moving the mouse pointer for a second: please do not touch the mouse)"
+for ($try = 1; $try -le 3; $try++) {
+    [JW]::SetWindowPos($h, [IntPtr]::Zero, $r.L, $r.T, $w0, $h0, 0x0014) | Out-Null   # back to the starting size
+    Start-Sleep -Milliseconds 300
+    [JW]::SetCursorPos($r.L + 2, $r.T + 60) | Out-Null
+    [JW]::SendMessage($h, 0x201, [IntPtr]1, $lp) | Out-Null                 # WM_LBUTTONDOWN
+    Start-Sleep -Milliseconds 200
+    [JW]::SetCursorPos($r.L - 148, $r.T + 60) | Out-Null
+    [JW]::SendMessage($h, 0x200, [IntPtr]1, $lp) | Out-Null                 # WM_MOUSEMOVE
+    Start-Sleep -Milliseconds 200
+    $moved = [Windows.Forms.Cursor]::Position -ne (New-Object Drawing.Point ($r.L - 148), ($r.T + 60))
+    [JW]::SendMessage($h, 0x202, [IntPtr]::Zero, $lp) | Out-Null            # WM_LBUTTONUP
+    Start-Sleep -Milliseconds 300
+    if (-not $moved) { break }
+    "   the mouse was moved during the drag: trying again ($try of 3)"
+}
 [Windows.Forms.Cursor]::Position = $saved
 $r1 = New-Object JW+RECT; [JW]::GetWindowRect($h, [ref]$r1) | Out-Null
 Check "dragging the left edge widens it (right edge stays)" ([Math]::Abs(($r1.R - $r1.L) - ($w0 + 150)) -le 3 -and $r1.R -eq $r.R) ("{0}..{1} -> {2}..{3}" -f $r.L, $r.R, $r1.L, $r1.R)

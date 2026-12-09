@@ -6,6 +6,9 @@
   parallel, perpendicular, tangent, distance and angle mates between faces/edges selected by shape or base planes of
   the assembly or a component, list components and mates, delete a mate. A mate that over-defines is named with the
   mates it conflicts with. `sw_check interference=true` lists fastener (thread) interferences apart from real ones.
+- **Progress window history scrolls:** the mouse wheel over the history goes back to older steps (400 events kept),
+  with a thin scroll bar; while reading older ones, new events do not move them.
+- **`tests/progress.ps1`** warns before it moves the mouse pointer and repeats the edge drag if the mouse was moved.
 - **The integration test runs as one task in the progress window:** one Jeannot process over MCP for the whole run,
   a step per section, Stop ends the test; one temporary workspace and report folder.
 - **Clearer sketch and drawing messages:** an over-defined sketch names the relation or dimension that broke it
