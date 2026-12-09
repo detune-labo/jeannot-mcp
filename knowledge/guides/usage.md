@@ -27,8 +27,12 @@ Add-ins (Simulation, Flow, Routing, CAM, Costing, Toolbox, TolAnalyst, Design Ch
 returns nothing until loaded: `sw_addin` lists them, `sw_addin load=...` turns one on and says what happened. Never conclude
 "not installed" before checking `sw_addin`. States: `[on]` = loaded, SOLIDWORKS returns its add-in object; `[dll]` = its DLL is in
 memory but there is no object (loaded without an API, or unloaded during this session); `[off]`. "(starts with SOLIDWORKS)" marks
-the ones loaded at every start; `startup:true|false` changes that (per user, HKCU): only when the user asks for it, since many users\nwant add-ins off by default. For a task, `load` is enough: it lasts until SOLIDWORKS closes. In scripts `Sw.AddIn(swApp, "<title>")`
+the ones loaded at every start; `startup:true|false` changes that (per user, HKCU): only when the user asks for it, since many users
+want add-ins off by default. For a task, `load` is enough: it lasts until SOLIDWORKS closes. In scripts `Sw.AddIn(swApp, "<title>")`
 returns the add-in object, if it has one.
+If an add-in the user expects is missing from the list, ask the user for a screenshot of Tools > Add-Ins (Herramientas >
+Complementos) and compare before concluding anything: some add-ins register in ways `sw_addin` may not read yet (report it as a
+Jeannot bug).
 
 If no API is found: `sw_journal mark=true`, ask the user to do it once in SOLIDWORKS, then `sw_journal since_mark=true` shows the
 API calls SOLIDWORKS recorded. A recorded macro saved as `.swb` can be read with `sw_journal macro=path`. `sw_command` opens any UI
