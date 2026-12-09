@@ -193,6 +193,10 @@ its outline; model points are mm in the model's coordinates (mapped through the 
      views and the drawing views: if a section got none, place it on the other side (or `flip:true`). Otherwise use
      `source=model` and put datums and frames on the drawing (below). Tolerances stay in the model either way.
    - Imported annotations only appear after the views are drawn again: the tool redraws before counting.
+   - `dims=[44.525,86]` keeps only the dimensions of those values among the ones this import added (the rest are
+     deleted; values not found are named); `basic:true` makes the added ones basic (theoretically exact, boxed).
+   - A diameter dimension on a cosmetic thread shows the thread's callout (`M42x1,5-6g`) instead of Ø42 ± tolerance
+     (`threads:false` to keep the value and leave the threads unimported).
 5. `axis view=2 edges=[[0,25,10],[0,25,-10]]`: a centre line between two drawn edges (e.g. the sides of a bore in a section).
 6. `datum view=2 label=A edge=[x,y,z]` or `dim=41.2`; `frame view=2 symbol=perpendicularity tol=0.08 diameter:true mmc:true
    datums=["A","C(M)"] dim=44.525 at=[x,y]`: drawing annotations attached to a drawn edge (a model point on it) or to the
@@ -206,8 +210,15 @@ its outline; model points are mm in the model's coordinates (mapped through the 
    the view does not show). SOLIDWORKS' defaults ballooned only the 3 fasteners of a 12-part section.
 8. `title properties={"DrawnBy":"…","Revision":"A"}` fills the drawing's properties and lists every field of the title
    block with what it shows now ("(empty)" ones still need a value; "(of the model)" ones come from the part, e.g.
-   Material). `note text="NOTAS:\n1. …" at=[25,62]`: a note on the sheet (general notes, top left corner in sheet mm).
-   `black`: every annotation in black, the sheet's notes included. Save with `sw_file save path=x.SLDDRW` and `path=x.pdf`; check with
+   Material). `note text="NOTAS:\n1. …" at=[25,62]`: a note on the sheet (general notes, top left corner in sheet mm);
+   `width=60` breaks its lines at words so that it is at most 60 mm wide, numbered items keep their indent.
+   `black`: every annotation in black, the sheet's notes included.
+9. `edit`: what is already on the sheet, without scripts. Filters: `kind=dimension|frame|datum|note`, `match=` (part
+   of the text as listed), `dim=` (a dimension's value), `view=`; the title block's own texts only with `format:true`.
+   `do=list` (default) numbers them; `do=move at=[x,y]` or `by=[dx,dy]` (sheet mm), `do=delete`, `do=text text="…"`
+   (a dimension then shows that text, `<DIM>` keeps the value; a note gets the new text), `do=basic`. One target:
+   several matches fail with the numbered list, so add `nth=`, `all:true` or a narrower filter. Ends with the dangling
+   check. Save with `sw_file save path=x.SLDDRW` and `path=x.pdf`; check with
    `sw_check` (dangling annotations on every sheet) and `sw_view region=[…]`.
 
 ## 2. Conventions

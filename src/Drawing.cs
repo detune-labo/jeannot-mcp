@@ -8,6 +8,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Text.RegularExpressions;
 using SolidWorks.Interop.sldworks;
 using SolidWorks.Interop.swconst;
 
@@ -59,7 +60,8 @@ namespace Jeannot
                 case "title": return Title(doc, dwg, a);
                 case "black": return Black(doc, dwg);
                 case "note": return Note(doc, dwg, a);
-                default: return Result.Fail("action: new | views | projected | move | scale | list | section | nohatch | annotations | arrange | centermarks | axis | datum | frame | bom | balloons | title | black | note");
+                case "edit": return Edit(doc, dwg, a);
+                default: return Result.Fail("action: new | views | projected | move | scale | list | section | nohatch | annotations | arrange | centermarks | axis | datum | frame | bom | balloons | title | black | note | edit");
             }
         }
 
@@ -357,6 +359,7 @@ namespace Jeannot
             var sb = new StringBuilder();
             doc.ForceRebuild3(false);     // without a full rebuild the import brings nothing (recipe/drawings)
             var before = views.ToDictionary(v => v.Name, v => v.GetAnnotationCount());
+            var oldDims = new HashSet<string>(views.SelectMany(v => Dims(v)).Select(d => ((Annotation)d.GetAnnotation()).GetName() + "@" + ((Annotation)d.GetAnnotation()).Owner));
             foreach (var v in views)
             {
                 doc.ClearSelection2(true);
@@ -369,6 +372,45 @@ namespace Jeannot
                 doc.ClearSelection2(true);
             }
             // the imported annotations only show up after the views are drawn again (counted right away: 0)
+            Redraw(doc);
+            // the dimensions this call brought in
+            Func<DisplayDimension, string> key = d => ((Annotation)d.GetAnnotation()).GetName() + "@" + ((Annotation)d.GetAnnotation()).Owner;
+            var added = views.SelectMany(v => Dims(v).Select(d => new { V = v, D = d })).Where(x => !oldDims.Contains(key(x.D))).ToList();
+            object dl;
+            if (added.Count == 0 && (a.ContainsKey("dims") || Bool(a, "basic", false)))
+                sb.Append("dims/basic: no dimension was added by this import, nothing filtered\n");
+            else if (a.TryGetValue("dims", out dl) && dl is object[])
+            {
+                // keep only the values asked for (source=model brings every dimension marked for drawings)
+                var keep = Nums(dl);
+                int removed = 0;
+                foreach (var x in added.Where(x => !keep.Any(k => Math.Abs(Val(x.D) - k) < 1e-3)).ToList())
+                {
+                    doc.ClearSelection2(true);
+                    if (((Annotation)x.D.GetAnnotation()).Select3(false, null) && doc.Extension.DeleteSelection2(0)) { removed++; added.Remove(x); }
+                }
+                doc.ClearSelection2(true);
+                var missing = keep.Where(k => !added.Any(x => Math.Abs(Val(x.D) - k) < 1e-3)).ToList();
+                sb.Append("dims filter: kept " + string.Join(", ", added.Select(x => F(Val(x.D)))) + ", removed " + removed
+                    + (missing.Count > 0 ? "; NOT found: " + string.Join(", ", missing.Select(F)) : "") + "\n");
+            }
+            if (Bool(a, "basic", false) && added.Count > 0)
+            {
+                foreach (var x in added) x.D.GetDimension2(0).Tolerance.Type = (int)swTolType_e.swTolBASIC;
+                sb.Append("basic: " + string.Join(", ", added.Select(x => F(Val(x.D)))) + "\n");
+            }
+            // a diameter on a cosmetic thread shows the thread's callout (M42x1,5-6g), not Ø42 ± tolerance
+            if (Bool(a, "threads", true))
+                foreach (var x in added)
+                {
+                    var m = x.V.ReferencedDocument as ModelDoc2;
+                    var callout = m == null ? null : ThreadCallout(m, Val(x.D));
+                    if (callout == null) continue;
+                    string prefix = x.D.GetText((int)swDimensionTextParts_e.swDimensionTextPrefix) ?? "";
+                    if (prefix.IndexOf("DIAM", StringComparison.OrdinalIgnoreCase) < 0 && prefix.IndexOf("Ø", StringComparison.Ordinal) < 0 && x.D.Type2 != (int)swDimensionType_e.swDiameterDimension) continue;
+                    x.D.SetText((int)swDimensionTextParts_e.swDimensionTextAll, callout);
+                    sb.Append("thread: the Ø" + F(Val(x.D)) + " in '" + x.V.Name + "' shows " + callout + "\n");
+                }
             Redraw(doc);
             foreach (var v in views)
                 sb.Append(v.Name + ": " + (v.GetAnnotationCount() - before[v.Name]) + " annotation(s) added, " + v.GetAnnotationCount() + " in all\n");
@@ -641,10 +683,220 @@ namespace Jeannot
             var an = (Annotation)n.GetAnnotation();
             if (at != null) an.SetPosition2(at[0] / 1000, at[1] / 1000, 0);
             an.Color = 0;
+            object wo;
+            string wrapped = "";
+            if (a.TryGetValue("width", out wo) && wo != null)
+            {
+                // break the lines at words so that the note is not wider than width (mm), measured on the sheet
+                double width = Convert.ToDouble(wo, Inv);
+                for (int pass = 0; pass < 4; pass++)
+                {
+                    Redraw(doc);
+                    var ext = n.GetExtent() as double[];
+                    if (ext == null) break;
+                    double w = (ext[3] - ext[0]) * 1000;
+                    if (w <= width + 0.2) break;
+                    int longest = text.Split('\n').Max(l => l.Length);
+                    int maxChars = Math.Max(8, (int)Math.Floor(longest * width / w) - (pass > 0 ? pass : 0));
+                    text = Wrap(Str(a, "text").Replace("\r\n", "\n").Replace("\\n", "\n"), maxChars);
+                    n.SetText(text);
+                    wrapped = ", wrapped to " + F(width) + " mm";
+                }
+            }
             doc.ClearSelection2(true);
             Redraw(doc);
             var p = (double[])an.GetPosition();
-            return Result.Text("note " + an.GetName() + " at " + F(p[0] * 1000) + ", " + F(p[1] * 1000) + " (" + text.Split('\n').Length + " line(s))");
+            var e2 = n.GetExtent() as double[];
+            return Result.Text("note " + an.GetName() + " at " + F(p[0] * 1000) + ", " + F(p[1] * 1000) + " (" + text.Split('\n').Length + " line(s)" + wrapped
+                + (e2 == null ? "" : ", " + F((e2[3] - e2[0]) * 1000) + " x " + F((e2[4] - e2[1]) * 1000) + " mm") + ")");
+        }
+
+        /// The callout of the model's cosmetic thread of this major diameter (mm), or null: read from the thread's circular
+        /// edge, or from the callout itself (M42x1,5-6g → 42).
+        static string ThreadCallout(ModelDoc2 m, double dia)
+        {
+            foreach (var f in Sw.Features(m))
+            {
+                if (f.GetTypeName2() != "CosmeticThread" || f.IsSuppressed()) continue;
+                var d = f.GetDefinition() as CosmeticThreadFeatureData;
+                if (d == null || string.IsNullOrEmpty(d.ThreadCallout)) continue;
+                double major = 0;
+                try
+                {
+                    if (d.AccessSelections(m, null))
+                    {
+                        var e = d.Edge;
+                        var c = e == null ? null : e.GetCurve() as Curve;
+                        if (c != null && c.IsCircle()) major = ((double[])c.CircleParams)[6] * 2000;
+                        d.ReleaseSelectionAccess();
+                    }
+                }
+                catch { }
+                if (major == 0)
+                {
+                    var mm = Regex.Match(d.ThreadCallout, @"M\s*(\d+(?:[.,]\d+)?)");
+                    if (mm.Success) major = double.Parse(mm.Groups[1].Value.Replace(',', '.'), Inv);
+                }
+                if (Math.Abs(major - dia) < 0.01) return d.ThreadCallout;
+            }
+            return null;
+        }
+
+        // ------------------------------------------------------------------ edit: annotations already on the sheet
+        class Anno { public Annotation A; public View V; public string Kind, Text; public double[] P; public DisplayDimension D; }
+
+        /// Every annotation of the current sheet (its own notes and every view's), with a kind and a readable text.
+        static List<Anno> Annos(DrawingDoc dwg, bool format = false)
+        {
+            var l = new List<Anno>();
+            var sheetView = dwg.GetFirstView() as View;
+            var all = new List<View>();
+            if (sheetView != null) all.Add(sheetView);
+            all.AddRange(Views(dwg));
+            foreach (var v in all)
+                foreach (Annotation an in (object[])v.GetAnnotations() ?? new object[0])
+                {
+                    if (an == null) continue;
+                    // the sheet format's own texts (title block, zone letters) only when asked for
+                    if (!format && an.OwnerType == (int)swAnnotationOwner_e.swAnnotationOwner_DrawingTemplate) continue;
+                    var x = new Anno { A = an, V = v, P = an.GetPosition() as double[] ?? new double[3] };
+                    try
+                    {
+                    var sp = an.GetSpecificAnnotation();
+                    switch ((swAnnotationType_e)an.GetType())
+                    {
+                        case swAnnotationType_e.swDisplayDimension:
+                            {
+                                var d = (DisplayDimension)sp; x.D = d; x.Kind = "dimension";
+                                string over = d.GetText((int)swDimensionTextParts_e.swDimensionTextAll) ?? "";
+                                string pre = d.GetText((int)swDimensionTextParts_e.swDimensionTextPrefix) ?? "";
+                                string suf = d.GetText((int)swDimensionTextParts_e.swDimensionTextSuffix) ?? "";
+                                // a DimXpert size shows its value inside the prefix ("<MOD-DIAM> 20.00"): do not add it twice
+                                string raw = over != "" && over != "<DIM>" ? over : pre + (Regex.IsMatch(pre, @"\d") ? "" : "<DIM>") + suf;
+                                x.Text = Regex.Replace(raw.Replace("<DIM>", F(Val(d))).Replace("<MOD-DIAM>", "Ø"), @"Ø\s+", "Ø").Trim();
+                                var dd = d.GetDimension2(0);
+                                var tol = dd == null ? null : dd.Tolerance;
+                                if (tol != null && tol.Type == (int)swTolType_e.swTolBASIC) x.Text += " [basic]";
+                                break;
+                            }
+                        case swAnnotationType_e.swGTol:
+                            {
+                                var g = (Gtol)sp; x.Kind = "frame";
+                                var vals = (object[])g.GetFrameValues(1) ?? new object[0];
+                                x.Text = (g.GetFrameSymbols3(1) is object[] ? string.Join("", ((object[])g.GetFrameSymbols3(1)).Take(1)) + " " : "") + string.Join(" ", vals.Where(o => o != null && o.ToString() != ""));
+                                break;
+                            }
+                        case swAnnotationType_e.swDatumTag: x.Kind = "datum"; x.Text = ((DatumTag)sp).GetLabel(); break;
+                        case swAnnotationType_e.swNote: x.Kind = "note"; x.Text = (((Note)sp).GetText() ?? "").Replace("\r\n", " / ").Replace("\n", " / "); break;
+                        default: x.Kind = ((swAnnotationType_e)an.GetType()).ToString().Replace("sw", "").ToLowerInvariant(); x.Text = an.GetName(); break;
+                    }
+                    }
+                    catch (Exception e) { x.Kind = x.Kind ?? "other"; x.Text = (x.Text ?? an.GetName()) + " (unreadable: " + e.GetType().Name + ")"; }
+                    l.Add(x);
+                }
+            return l;
+        }
+
+        /// Annotations already on the sheet, found by kind / text / dimension value / view, then listed, moved, deleted,
+        /// given another text, or made basic. One target unless all:true; several matches are listed with their nth.
+        static Result Edit(ModelDoc2 doc, DrawingDoc dwg, Dictionary<string, object> a)
+        {
+            string op = (Str(a, "do") ?? "list").ToLowerInvariant();
+            string kind = (Str(a, "kind") ?? "any").ToLowerInvariant();
+            string text = Str(a, "match");
+            object o;
+            var hits = Annos(dwg, Bool(a, "format", false)).AsEnumerable();
+            if (kind != "any") hits = hits.Where(x => x.Kind == kind || (kind == "gtol" && x.Kind == "frame"));
+            if (!string.IsNullOrEmpty(text)) hits = hits.Where(x => (x.Text ?? "").IndexOf(text, StringComparison.OrdinalIgnoreCase) >= 0);
+            if (a.TryGetValue("dim", out o) && o != null) { double val = Convert.ToDouble(o, Inv); hits = hits.Where(x => x.D != null && Math.Abs(Val(x.D) - val) < 1e-3); }
+            if (a.ContainsKey("view"))
+            {
+                string err; var v = FindView(dwg, a, "view", out err);
+                if (v == null) return Result.Fail(err);
+                hits = hits.Where(x => x.V.Name == v.Name);
+            }
+            // nth: left to right, then top to bottom (as listed)
+            var list = hits.OrderBy(x => x.V.Name).ThenBy(x => Math.Round(x.P[0] * 1000)).ThenByDescending(x => x.P[1]).ToList();
+            Func<Anno, int, string> line = (x, i) => "  " + (i + 1) + ". " + x.Kind + " '" + x.Text + "' in '" + x.V.Name + "' at " + F(x.P[0] * 1000) + ", " + F(x.P[1] * 1000);
+            if (op == "list" || list.Count == 0)
+                return Result.Text(list.Count == 0 ? "no annotation matches (kind=" + kind + (text != null ? ", match='" + text + "'" : "") + "). Kinds: dimension, frame, datum, note"
+                    : list.Count + " annotation(s):\n" + string.Join("\n", list.Select(line)), op != "list" && list.Count == 0);
+            if (a.TryGetValue("nth", out o) && o != null)
+            {
+                int n = Convert.ToInt32(o, Inv);
+                if (n < 1 || n > list.Count) return Result.Fail("nth=" + n + " but " + list.Count + " match:\n" + string.Join("\n", list.Select(line)));
+                list = new List<Anno> { list[n - 1] };
+            }
+            else if (list.Count > 1 && !Bool(a, "all", false))
+                return Result.Fail(list.Count + " annotations match: add nth (below), all:true, or a narrower match/kind/view.\n" + string.Join("\n", list.Select(line)));
+
+            var sb = new StringBuilder();
+            foreach (var x in list)
+            {
+                string what = x.Kind + " '" + x.Text + "'";
+                switch (op)
+                {
+                    case "move":
+                        {
+                            var at = Point(a, "at"); var by = Point(a, "by");
+                            if (at == null && by == null) return Result.Fail("move: at:[x,y] (sheet mm) or by:[dx,dy] (mm)");
+                            double nx = at != null ? at[0] / 1000 : x.P[0] + by[0] / 1000, ny = at != null ? at[1] / 1000 : x.P[1] + by[1] / 1000;
+                            x.A.SetPosition2(nx, ny, x.P.Length > 2 ? x.P[2] : 0);
+                            var np = (double[])x.A.GetPosition();
+                            sb.Append("moved " + what + " to " + F(np[0] * 1000) + ", " + F(np[1] * 1000) + "\n");
+                            break;
+                        }
+                    case "delete":
+                        doc.ClearSelection2(true);
+                        if (x.A.Select3(false, null) && doc.Extension.DeleteSelection2(0)) sb.Append("deleted " + what + "\n");
+                        else sb.Append("NOT deleted: " + what + "\n");
+                        break;
+                    case "text":
+                        {
+                            var t = Str(a, "text");
+                            if (t == null) return Result.Fail("text: give text (a dimension shows it instead of its value; <DIM> keeps the value)");
+                            t = t.Replace("\\n", "\n");
+                            if (x.D != null) x.D.SetText((int)swDimensionTextParts_e.swDimensionTextAll, t);
+                            else if (x.Kind == "note") ((Note)x.A.GetSpecificAnnotation()).SetText(t);
+                            else return Result.Fail("text works on dimensions and notes, not on a " + x.Kind);
+                            sb.Append("text of " + what + " -> '" + t + "'\n");
+                            break;
+                        }
+                    case "basic":
+                        {
+                            if (x.D == null) return Result.Fail("basic works on dimensions, not on a " + x.Kind);
+                            var dim = x.D.GetDimension2(0);
+                            dim.Tolerance.Type = (int)swTolType_e.swTolBASIC;
+                            sb.Append("basic: " + what + (dim.Tolerance.Type == (int)swTolType_e.swTolBASIC ? "" : " (NOT applied)") + "\n");
+                            break;
+                        }
+                    default: return Result.Fail("do: list | move | delete | text | basic");
+                }
+            }
+            doc.ClearSelection2(true);
+            Redraw(doc);
+            return Result.Text(sb.ToString() + Dangling(dwg));
+        }
+
+        /// Each paragraph broken at spaces into lines of at most maxChars; a continuation keeps the paragraph's indent
+        /// ("1. Long text" → the next line starts under "Long").
+        static string Wrap(string text, int maxChars)
+        {
+            var outLines = new List<string>();
+            foreach (var para in text.Split('\n'))
+            {
+                var m = Regex.Match(para, @"^(\s*(?:\d+[.)]|[-•])?\s*)");
+                string indent = new string(' ', m.Value.Length);
+                var cur = new StringBuilder();
+                foreach (var word in para.Split(' '))
+                {
+                    if (cur.Length > 0 && cur.Length + 1 + word.Length > maxChars) { outLines.Add(cur.ToString()); cur.Clear(); cur.Append(indent); }
+                    if (cur.Length > 0 && cur.ToString().Trim().Length > 0) cur.Append(' ');
+                    cur.Append(word);
+                }
+                outLines.Add(cur.ToString());
+            }
+            return string.Join("\n", outLines);
         }
 
         static Result Black(ModelDoc2 doc, DrawingDoc dwg)
@@ -755,6 +1007,7 @@ namespace Jeannot
         static double Val(DisplayDimension d)
         {
             var dim = d.GetDimension2(0);
+            if (dim == null) return double.NaN;
             double v = dim.SystemValue;
             return dim.GetType() == (int)swDimensionParamType_e.swDimensionParamTypeDoubleAngular ? Math.Round(v * 180 / Math.PI, 3) : Math.Round(v * 1000, 3);
         }

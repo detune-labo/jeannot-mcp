@@ -1,4 +1,4 @@
-# Integration test: drives the running SOLIDWORKS (creates new documents and closes them without saving).
+﻿# Integration test: drives the running SOLIDWORKS (creates new documents and closes them without saving).
 #   powershell -ExecutionPolicy Bypass -File tests\integration.ps1
 # One Jeannot process (MCP over stdin/stdout) serves the whole run, so the progress window stays open and shows the
 # test as a task: one step per section, the tool being run, failures so far. Stop in the window ends the test.
@@ -275,8 +275,9 @@ Check "section A-A through the axis, centred at 120,170, hatched" ($o -match "se
 $o = Tool "sw_drawing" '{"action":"annotations"}'
 Check "DimXpert import reports how many of the model's annotations came in, and why not the rest" ($o -match "DimXpert: \d+ of 8 model annotations" -and ($o -match "DimXpert: 8 of 8" -or $o -match "looks along")) $o
 Check "when some stay out, it names the standard view that would take them" ($o -match "DimXpert: 8 of 8" -or $o -match "the '(front|top|right|back|bottom|left)' standard view of this model looks that way") $o
-$o = Tool "sw_drawing" '{"action":"annotations","source":"model"}'
+$o = Tool "sw_drawing" '{"action":"annotations","source":"model","dims":[60,20,10,99]}'
 Check "model dimensions inserted" ($o -match "Vista[^:]*: [1-9]\d* annotation\(s\) added") $o
+Check "dims filter keeps the values asked for and names the missing one" ($o -match "dims filter: kept .*60" -and $o -match "NOT found: 99") $o
 $o = Tool "sw_drawing" '{"action":"arrange","view":1}'
 Check "dimensions arranged" ($o -match "dimension\(s\) arranged" -and $o -notmatch "NOT arranged") $o
 $o = Tool "sw_drawing" '{"action":"frame","view":1,"symbol":"perpendicularity","tol":"0.08","diameter":true,"mmc":true,"datums":["A"],"dim":20,"at":[300,230]}'
@@ -292,6 +293,20 @@ Check "general note on the sheet" ($o -match "note .+ at 25, 60 \(2 line") $o
 # a client that sends the two characters \ n instead of a line break
 $o = Tool "sw_drawing" '{"action":"note","text":"NOTA 2:\\nSIN REBABAS.","at":[25,40]}'
 Check "note with a literal \n still has 2 lines" ($o -match "note .+ at 25, 40 \(2 line") $o
+$o = Tool "sw_drawing" '{"action":"note","text":"3. TODAS LAS ARISTAS VIVAS DEBEN ROMPERSE CON UN CHAFLAN MINIMO.","at":[25,100],"width":50}'
+Check "note wrapped to a width" ($o -match "wrapped to 50 mm" -and [regex]::Match($o, "line\(s\), wrapped to 50 mm, ([\d.]+) x").Groups[1].Value -as [double] -le 50.2) $o
+$o = Tool "sw_drawing" '{"action":"edit"}'
+Check "edit lists the sheet's annotations, not the title block's texts" ($o -match "note 'NOTAS: / 1. COTAS EN mm.'" -and $o -match "dimension 'Ø?60" -and $o -notmatch "HOJA 1 DE 1|SHEET 1 OF 1") $o
+$o = Tool "sw_drawing" '{"action":"edit","kind":"dimension","do":"delete"}'
+Check "edit refuses an ambiguous target and numbers the candidates" ($LASTEXITCODE -ne 0 -and $o -match "annotations match" -and $o -match "  2\. dimension") $o
+$o = Tool "sw_drawing" '{"action":"edit","kind":"datum","match":"D","do":"move","by":[-10,5]}'
+Check "edit moves a datum by an offset" ($o -match "moved datum 'D' to \d" -and $o -match "no dangling") $o
+$o = Tool "sw_drawing" '{"action":"edit","dim":60,"do":"basic","nth":1}'
+Check "edit makes a dimension basic" ($o -match "basic: dimension" -and $o -notmatch "NOT applied") $o
+$o = Tool "sw_drawing" '{"action":"edit","match":"SIN REBABAS","do":"text","text":"NOTA 2:\nSIN REBABAS NI FILOS."}'
+Check "edit changes a note's text" ($o -match "-> 'NOTA 2:") $o
+$o = Tool "sw_drawing" '{"action":"edit","kind":"frame","match":"05","do":"delete"}'
+Check "edit deletes a frame and nothing is left dangling" ($o -match "deleted frame" -and $o -match "no dangling") $o
 $o = Tool "sw_drawing" '{"action":"black"}'
 Check "annotations in black" ($o -match "\d+ annotation\(s\) set to black") $o
 $o = Tool "sw_drawing" '{"action":"list"}'

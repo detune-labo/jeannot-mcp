@@ -1,6 +1,11 @@
 # Changelog
 
 ## 0.3.0 — unreleased
+- **`sw_drawing` edits what is on the sheet (the Brida's one-off scripts, decision 1a.7):** `edit` lists the sheet's
+  dimensions, frames, datums and notes (not the title block's) and moves, deletes, retexts or makes basic the one picked
+  by kind, text, value or view, refusing an ambiguous pick with a numbered list. `annotations` keeps only `dims=[…]`,
+  makes them `basic:true`, and shows a cosmetic thread's callout (M42x1,5-6g) on its diameter. `note width=` wraps a
+  note at words to a width in mm.
 - **`sw_toolbox` takes no default:** every choice a size leaves open is asked for at once, with an `options` example;
   `custom:true` makes a non-standard size (own configuration, marked in the description and the answer); descriptions
   in Spanish when SOLIDWORKS is (`description=` by hand); the master comes from its exact folder (standard, category,
