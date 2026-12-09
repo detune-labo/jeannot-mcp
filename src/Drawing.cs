@@ -61,6 +61,7 @@ namespace Jeannot
                 case "black": return Black(doc, dwg);
                 case "note": return Note(doc, dwg, a);
                 case "edit": return Edit(doc, dwg, a);
+                case "sheet": return SheetOp(doc, dwg, a);
                 default: return Result.Fail("action: new | views | projected | move | scale | list | section | nohatch | annotations | arrange | centermarks | axis | datum | frame | bom | balloons | title | black | note | edit");
             }
         }
@@ -905,6 +906,69 @@ namespace Jeannot
             doc.ClearSelection2(true);
             Redraw(doc);
             return Result.Text(sb.ToString() + Dangling(dwg));
+        }
+
+        /// Sheets: list them; delete one or clear it (its views and its own notes, the sheet format stays). Without
+        /// confirm:true it only says what would go, so nothing is lost by a wrong name.
+        static Result SheetOp(ModelDoc2 doc, DrawingDoc dwg, Dictionary<string, object> a)
+        {
+            string op = (Str(a, "do") ?? "list").ToLowerInvariant();
+            var names = ((string[])dwg.GetSheetNames() ?? new string[0]).ToList();
+            string current = ((Sheet)dwg.GetCurrentSheet()).GetName();
+            Func<string, string> content = n =>
+            {
+                dwg.ActivateSheet(n);
+                var vs = Views(dwg);
+                int notes = Annos(dwg).Count(x => x.V == dwg.GetFirstView() as View || x.V.Name == ((View)dwg.GetFirstView()).Name);
+                return vs.Count + " view(s)" + (vs.Count > 0 ? " (" + string.Join(", ", vs.Select(v => "'" + v.Name + "'")) + ")" : "") + ", " + notes + " sheet annotation(s)";
+            };
+            if (op == "list")
+            {
+                var sb0 = new StringBuilder(names.Count + " sheet(s):\n");
+                foreach (var n in names) sb0.Append("  " + n + (n == current ? " [current]" : "") + ": " + content(n) + "\n");
+                dwg.ActivateSheet(current);
+                return Result.Text(sb0.ToString().TrimEnd());
+            }
+            if (op != "delete" && op != "clear") return Result.Fail("do: list | delete | clear (with name=, and confirm:true to do it)");
+            string name = Str(a, "name") ?? current;
+            if (!names.Contains(name)) return Result.Fail("no sheet '" + name + "'. Sheets: " + string.Join(", ", names));
+            if (op == "delete" && names.Count == 1) return Result.Fail("'" + name + "' is the only sheet: a drawing keeps one (use do=clear)");
+            string what = content(name);
+            if (!Bool(a, "confirm", false))
+            {
+                dwg.ActivateSheet(current);
+                return Result.Text("would " + op + " sheet '" + name + "': " + what + (op == "clear" ? " (its sheet format stays)" : "") + ". Nothing done: repeat with confirm:true");
+            }
+            if (op == "delete")
+            {
+                // the sheet to delete must not be the active one
+                string other = name == current ? names.First(n => n != name) : current;
+                dwg.ActivateSheet(other);
+                doc.ClearSelection2(true);
+                bool sel = doc.Extension.SelectByID2(name, "SHEET", 0, 0, 0, false, 0, null, 0);
+                bool del = sel && doc.Extension.DeleteSelection2((int)swDeleteSelectionOptions_e.swDelete_Absorbed);
+                doc.ClearSelection2(true);
+                var left = ((string[])dwg.GetSheetNames() ?? new string[0]).ToList();
+                if (left.Contains(name)) return Result.Fail("sheet '" + name + "' NOT deleted (select " + sel + ", delete " + del + ")");
+                return Result.Text("deleted sheet '" + name + "' (" + what + "); sheets now: " + string.Join(", ", left) + ", current '" + other + "'");
+            }
+            // clear: the views (their annotations go with them), then the sheet's own notes; the format stays
+            dwg.ActivateSheet(name);
+            foreach (var v in Views(dwg))
+            {
+                doc.ClearSelection2(true);
+                doc.Extension.SelectByID2(v.Name, "DRAWINGVIEW", 0, 0, 0, false, 0, null, 0);
+                doc.Extension.DeleteSelection2((int)swDeleteSelectionOptions_e.swDelete_Absorbed);
+            }
+            foreach (var x in Annos(dwg))
+            {
+                doc.ClearSelection2(true);
+                if (x.A.Select3(false, null)) doc.Extension.DeleteSelection2(0);
+            }
+            doc.ClearSelection2(true);
+            Redraw(doc);
+            string after = content(name);
+            return Result.Text("cleared sheet '" + name + "' (was " + what + "; now " + after + ", sheet format kept)");
         }
 
         /// Dimensions of a view that stand on a face the view does not show (IRAM: never dimension what is hidden).

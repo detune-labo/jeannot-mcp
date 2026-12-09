@@ -315,6 +315,12 @@ $o = Tool "sw_drawing" '{"action":"black"}'
 Check "annotations in black" ($o -match "\d+ annotation\(s\) set to black") $o
 $o = Tool "sw_drawing" '{"action":"list"}'
 Check "list: two views, nothing overlapping" ($o -match "1\. '" -and $o -match "2\. '" -and $o -notmatch "overlap|off the sheet") $o
+$o = Tool "sw_drawing" '{"action":"sheet"}'
+Check "sheet list with its views" ($o -match "1 sheet\(s\)" -and $o -match "\[current\]: 2 view\(s\)") $o
+$o = Tool "sw_drawing" '{"action":"sheet","do":"clear"}'
+Check "clearing a sheet without confirm only says what would go" ($o -match "would clear sheet" -and $o -match "Nothing done") $o
+$o = Tool "sw_drawing" '{"action":"sheet","do":"delete","confirm":true}'
+Check "the only sheet is not deleted" ($LASTEXITCODE -ne 0 -and $o -match "only sheet") $o
 $o = Tool "sw_file" '{"action":"save","path":"disc.SLDDRW"}'
 $o2 = Tool "sw_file" '{"action":"save","path":"disc.pdf"}'
 Check "drawing and PDF saved in the workspace" ((Test-Path (Join-Path $ws "disc.SLDDRW")) -and (Test-Path (Join-Path $ws "disc.pdf"))) ($o + "`n" + $o2)

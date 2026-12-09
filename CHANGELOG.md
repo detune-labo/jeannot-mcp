@@ -1,6 +1,8 @@
 # Changelog
 
 ## 0.3.0 — unreleased
+- **`sw_drawing sheet` (1b.11):** lists the sheets and deletes or clears one safely: without `confirm:true` it only says
+  what would go, and checks afterwards that it went (the real case had to select everything on the sheet by hand).
 - **`sw_drawing` views at the scale asked for (1a.14):** the cause of the 1:2 sheet was SOLIDWORKS' "automatically
   scale new drawing views" option; it is off while views are made (restored after), instead of resetting the scale later.
 - **Dimensions on hidden faces flagged (IRAM, user's review 9/12):** `sw_drawing annotations`, `edit` and `sw_check`

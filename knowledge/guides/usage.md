@@ -224,7 +224,9 @@ its outline; model points are mm in the model's coordinates (mapped through the 
    `do=list` (default) numbers them; `do=move at=[x,y]` or `by=[dx,dy]` (sheet mm), `do=delete`, `do=text text="…"`
    (a dimension then shows that text, `<DIM>` keeps the value; a note gets the new text), `do=basic`. One target:
    several matches fail with the numbered list, so add `nth=`, `all:true` or a narrower filter. Ends with the dangling
-   check. Save with `sw_file save path=x.SLDDRW` and `path=x.pdf`; check with
+   check.
+10. `sheet`: `do=list` (default; each sheet's views and own notes), `do=delete name=Hoja2` or `do=clear` (its views and
+   notes; the sheet format stays). Without `confirm:true` it only says what would go; the only sheet is never deleted. Save with `sw_file save path=x.SLDDRW` and `path=x.pdf`; check with
    `sw_check` (dangling annotations on every sheet) and `sw_view region=[…]`.
 
 ## 2. Conventions
