@@ -436,10 +436,13 @@ namespace Jeannot
         }
 
         // ------------------------------------------------------------------ helpers
+        /// A length in document units; text with a unit ("0.05mm") is converted, text without one is document units too.
         static double Len(object o, double um)
         {
-            if (o is string) return (double)Reflect.Convert(o, typeof(double));
-            return Convert.ToDouble(o, Inv) * um;
+            var s = o as string;
+            double d;
+            if (s != null && !double.TryParse(s.Trim(), NumberStyles.Float, Inv, out d)) return (double)Reflect.Convert(o, typeof(double));
+            return Convert.ToDouble(s != null ? (object)s.Trim() : o, Inv) * um;
         }
         static double[] Pair(object o, double um)
         {

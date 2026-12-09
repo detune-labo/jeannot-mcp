@@ -1,6 +1,14 @@
 # Changelog
 
 ## 0.3.0 — unreleased
+- **Parameters sent as text (found in the start-up tests, 9/12):** MCP clients send a parameter missing from a tool's
+  schema, and sometimes a typed one, as text. Every call now turns such values back into numbers, booleans and JSON by
+  the schema type (text parameters are left alone), and reports parameters the tool does not read instead of ignoring
+  them. Fixes: `sw_dimxpert defaults` took `perpendicularity`, `position`, `runout`… as meters (0.05 became a 50 mm
+  frame; now in the schema too); lengths given as bare text in shape selections and DimXpert are document units;
+  `sw_drawing` takes a view number given as text (`from:"1"`) and a literal `
+` in notes; `sw_toolbox sizes` also
+  filters by values under `options`.
 - **New tool `sw_drawing`:** the target drawing placed by geometry: `new` (sheet size, format, scale kept after the first
   view, first angle, decimal comma, centre lines), `views`/`projected`/`move`/`scale`/`list` (centres in sheet mm,
   directions, overlaps), `section` through a model point + `nohatch` for components, `annotations` (DimXpert, with a

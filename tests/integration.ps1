@@ -4,11 +4,15 @@ param([string]$Exe = (Join-Path $PSScriptRoot "..\bin\jeannot.exe"))
 $exe = $Exe
 $tmp = Join-Path ([IO.Path]::GetTempPath()) "jeannot-test.json"
 $fail = 0
+$unknownParams = @()
 function Tool($name, $json) {
     # Arguments go through a file (--tool NAME @file): no Windows command-line quoting issues.
     [IO.File]::WriteAllText($tmp, $json)
     $out = & $exe --tool $name "@$tmp"
-    return ($out -join "`n")
+    $text = ($out -join "`n")
+    # every parameter used here is a real one: a warning means the tool's list of parameters is missing it
+    if ($text -match "has no parameter") { $script:unknownParams += "$name $json" }
+    return $text
 }
 function Check($label, $ok, $detail) { if ($ok) { "PASS $label" } else { "FAIL $label`n$detail"; $script:fail++ } }
 
@@ -108,6 +112,9 @@ $o = Tool "sw_sketch" '{"face":[{"face":"plane","largest":true}],"units":"mm","n
 Check "sw_sketch on a face chosen by shape" ($o -match "OnFace: FullyConstrained") $o
 $o = Tool "sw_dimxpert" '{"action":"defaults","flatness":0.02,"perpendicularity":0.05,"runout":0.04}'
 Check "defaults" ($o -match "flatness = 0.02" -and $o -match "runout = 0.04") $o
+# as an MCP client sends them: as text (they used to be taken as meters: 0.05 -> 50)
+$o = Tool "sw_dimxpert" '{"action":"defaults","flatness":"0.02","perpendicularity":"0.05","runout":"0.04","secondary_plane":"0.1"}'
+Check "defaults given as text are document units" ($o -match "perpendicularity = 0.05" -and $o -match "runout = 0.04" -and $o -match "secondary_plane = 0.1" -and $o -notmatch "has no parameter") $o
 $o = Tool "sw_dimxpert" '{"action":"datum","label":"A","select":[{"face":"plane","largest":true}]}'
 Check "datum A on a plane" ($o -match "datum A created" -and $o -match "no DimXpert problems") $o
 $o = Tool "sw_dimxpert" '{"action":"scheme","type":"turned","select":[{"face":"plane","largest":true},{"face":"cylinder","diameter":20}]}'
@@ -151,6 +158,8 @@ if (-not $tbData) { "SKIP Toolbox data not found: $o" } else {
     Tool "sw_file" '{"action":"close"}' | Out-Null
     $o = Tool "sw_toolbox" '{"action":"sizes","standard":"ISO","part":"Radial Ball  ISO 15","Bore":25,"OD":47}'
     Check "bearing sizes filtered by bore and OD (1025 = 25 x 47 x 12)" ($o -match "1025: Bore 25, OD 47, Thickness 12") $o
+    $o = Tool "sw_toolbox" '{"action":"sizes","standard":"ISO","part":"Radial Ball  ISO 15","options":{"Bore":25,"OD":47}}'
+    Check "the same filter under options (as make takes choices)" ($o -match "1025: Bore 25, OD 47, Thickness 12") $o
     $o = Tool "sw_toolbox" '{"action":"make","standard":"ISO","part":"Radial Ball  ISO 15","size":"1025","Display":"Detailed"}'
     Check "bearing: conditions evaluated, detailed balls on, box 12 x 47 x 47" ($o -match "features on: BallDetailed" -and $o -match "off: BallsSimplified" -and $o -notmatch '\$IF\$' -and $o -match "box 12 x 47 x 47") $o
     $o = Tool "sw_toolbox" '{"action":"make","standard":"ISO","part":"7089","size":"6"}'
@@ -190,7 +199,8 @@ Tool "sw_dimxpert" '{"action":"scheme","type":"turned","select":[{"face":"plane"
 Tool "sw_file" '{"action":"save"}' | Out-Null
 $o = Tool "sw_drawing" '{"action":"new","size":"A3","scale":"1:1","model":"disc.SLDPRT","views":[{"view":"front","at":[250,170]}]}'
 Check "new A3 sheet at 1:1 with the front view centred at 250,170" ($o -match "scale 1:1, first angle, format a3 - iso" -and $o -match "centre 250, 170") $o
-$o = Tool "sw_drawing" '{"action":"section","from":1,"line":"vertical","label":"A","at":[120,170]}'
+# "from" is typed as text in the schema: an MCP client sends the view number as "1"
+$o = Tool "sw_drawing" '{"action":"section","from":"1","line":"vertical","label":"A","at":[120,170]}'
 Check "section A-A through the axis, centred at 120,170, hatched" ($o -match "section A-A" -and $o -match "centre 120, 170" -and $o -match "[1-9]\d* hatched") $o
 $o = Tool "sw_drawing" '{"action":"annotations"}'
 Check "DimXpert import reports how many of the model's annotations came in, and why not the rest" ($o -match "DimXpert: \d+ of 8 model annotations" -and ($o -match "DimXpert: 8 of 8" -or $o -match "looks along")) $o
@@ -208,6 +218,9 @@ $o = Tool "sw_drawing" '{"action":"frame","symbol":"perpendicularity","tol":"0.1
 Check "a dimension that is not there is refused with the values that are" ($LASTEXITCODE -ne 0 -and $o -match "no dimension of 99" -and $o -match "There: .*\b60\b") $o
 $o = Tool "sw_drawing" '{"action":"note","text":"NOTAS:\n1. COTAS EN mm.","at":[25,60]}'
 Check "general note on the sheet" ($o -match "note .+ at 25, 60 \(2 line") $o
+# a client that sends the two characters \ n instead of a line break
+$o = Tool "sw_drawing" '{"action":"note","text":"NOTA 2:\\nSIN REBABAS.","at":[25,40]}'
+Check "note with a literal \n still has 2 lines" ($o -match "note .+ at 25, 40 \(2 line") $o
 $o = Tool "sw_drawing" '{"action":"black"}'
 Check "annotations in black" ($o -match "\d+ annotation\(s\) set to black") $o
 $o = Tool "sw_drawing" '{"action":"list"}'
@@ -249,6 +262,9 @@ if ((& $exe --tool sw_addin) -match "Simulation") {
     Check "cantilever matches beam theory (5%)" ($m.Success -and [math]::Abs([double]$m.Groups[1].Value - 0.075) -lt 0.00375 -and [math]::Abs([double]$m.Groups[2].Value - 30) -lt 1.5) $o
     Tool "sw_file" '{"action":"close"}' | Out-Null
 }
+
+"== parameters"
+Check "no call above was told it used an unknown parameter" ($unknownParams.Count -eq 0) ($unknownParams -join "`n")
 
 Remove-Item $tmp -ErrorAction SilentlyContinue
 if ($fail) { "$fail failure(s)"; exit 1 } else { "all passed" }

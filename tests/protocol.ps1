@@ -11,7 +11,9 @@ $lines = @(
   '{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"sw_api_reflect","arguments":{"name":"IFeatureManager.InsertStructuralWeldment5"}}}',
   '{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"sw_docs_search","arguments":{"query":"InsertStructuralWeldment5","scope":"api","n":3}}}',
   '{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"sw_docs_read","arguments":{"id":"guide/usage","max":300}}}',
-  '{"jsonrpc":"2.0","id":8,"method":"no/such"}'
+  '{"jsonrpc":"2.0","id":8,"method":"no/such"}',
+  # MCP clients send parameters missing from the schema, and sometimes typed ones, as text: "2" must still be a number
+  '{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"sw_docs_search","arguments":{"query":"weldment","scope":"api","n":"2","bogus":"1"}}}'
 )
 $psi = New-Object System.Diagnostics.ProcessStartInfo $exe
 $psi.UseShellExecute = $false; $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
@@ -33,6 +35,9 @@ Check "sw_api_reflect" ($r[5].result.content[0].text -match "InsertStructuralWel
 Check "sw_docs_search" ($r[6].result.content[0].text -match "InsertStructuralWeldment5|being built") ($r[6].result.content[0].text -split "`n")[0]
 Check "sw_docs_read" ($r[7].result.content[0].text -match "Jeannot") ""
 Check "unknown method" ($r[8].error.code -eq -32601) ""
+$t9 = ($r[9].result.content | ForEach-Object { $_.text }) -join "`n"
+Check "a number sent as text is a number (n='2' gives 2 hits)" (([regex]::Matches($t9, "(?m)^d\d+ ")).Count -eq 2) ""
+Check "an unknown parameter is reported, not silently ignored" ($t9 -match "sw_docs_search has no parameter 'bogus'") ""
 # The example config must stay valid JSON (backslashes escaped), or a copied file silently gives the defaults.
 $example = Join-Path $PSScriptRoot "..\jeannot.config.example.json"
 $cfg = $null; try { $cfg = Get-Content $example -Raw | ConvertFrom-Json } catch { }

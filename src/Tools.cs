@@ -49,7 +49,7 @@ namespace Jeannot
                 T("sw_command", "Run a UI command (swCommands_e name/number, opens its PropertyManager) or a macro (.swp/.swb/.dll).", S("command", "string", "e.g. Extrude or 2010", "macro", "string", "Macro path", "procedure", "string", "Macro procedure (main)")),
                 T("sw_tree", "FeatureManager tree, one line per feature with errors.", S("sub", "boolean", "Include sub-features", "filter", "string", "Type or name substring"), true),
                 T("sw_check", "Problems only: rebuild errors, under/over-defined sketches, DimXpert (dangling, bare, duplicated), unfolding, assembly constraints/interferences, dangling drawing annotations on every sheet.", S("unfold", "boolean", "Test every sheet-metal flat pattern", "interference", "boolean", "Run interference detection", "limit", "integer", "Interfering pairs listed (20)")),
-                T("sw_dimxpert", "DimXpert on the target part, in the order that works: clean -> defaults (frame values) -> datum -> scheme -> size (limits). Reports dangling and duplicated items after each action.", S("action!", "string", "list|clean|defaults|datum|scheme|size|location|delete", "select", "array", "Faces as in sw_feature (shape selection: {face:'plane',normal:'-Z'…}); scheme: primary first", "label", "string", "datum: A, B, C…", "type", "string", "scheme: prismatic|turned", "tolerance", "string", "scheme: geometric|plusminus", "pattern", "string", "scheme: polar|linear", "dims", "array", "size: [{nominal|name, limits:[lo,hi] | dev:[lo,hi], style:limit|bilateral|symmetric}]", "items", "array", "delete: [{type:'CircularRunout', not_on:20.065}, {type:'DistanceBetween', nominal:5.7}]", "flatness", "number", "defaults (doc units); also perpendicularity, position, runout, profile, distance, diameter…")),
+                T("sw_dimxpert", "DimXpert on the target part, in the order that works: clean -> defaults (frame values) -> datum -> scheme -> size (limits). Reports dangling and duplicated items after each action.", S("action!", "string", "list|clean|defaults|datum|scheme|size|location|delete", "select", "array", "Faces as in sw_feature (shape selection: {face:'plane',normal:'-Z'…}); scheme: primary first", "label", "string", "datum: A, B, C…", "type", "string", "scheme: prismatic|turned", "tolerance", "string", "scheme: geometric|plusminus", "pattern", "string", "scheme: polar|linear", "dims", "array", "size: [{nominal|name, limits:[lo,hi] | dev:[lo,hi], style:limit|bilateral|symmetric}]", "items", "array", "delete: [{type:'CircularRunout', not_on:20.065}, {type:'DistanceBetween', nominal:5.7}]", "flatness", "number", "defaults, doc units (also secondary_plane, tertiary_size, tertiary_plane)", "perpendicularity", "number", "defaults", "position", "number", "defaults", "runout", "number", "defaults", "profile", "number", "defaults", "distance", "number", "defaults: ± location", "diameter", "number", "defaults: ± size")),
                 T("sw_toolbox", "Toolbox standard parts from the Toolbox database, without the add-in UI: browse standards/types, list sizes, make a size = a configuration of one workspace copy per type (master never saved).", S("action!", "string", "browse|sizes|make", "standard", "string", "ISO, DIN, Ansi Metric…", "part", "string", "Type name or number, e.g. 4014, 'Hex Bolt Grade AB (4014)'", "query", "string", "browse: search text", "size", "string", "e.g. M6, 6005, 8x9", "options", "object", "Choices by name, e.g. {Length:30}", "path", "string", "make: file (default Toolbox\\<type>.SLDPRT in the workspace)", "assembly", "string", "make: also insert it into this open assembly")),
                 T("sw_drawing", "The target drawing, placed by geometry (sheet mm, model points mm, dimensions by value): new sheet (A4-A0, format, scale, first angle), views/projected/move/scale/list, section (+ nohatch), annotations (DimXpert or model) + arrange, centermarks, axis, datum, frame, bom, balloons, title, black.", S("action!", "string", "new|views|projected|move|scale|list|section|nohatch|annotations|arrange|centermarks|axis|datum|frame|bom|balloons|title|black|note", "model", "string", "new/views: part or assembly", "size", "string", "new: A4|A3|A2|A1|A0", "scale", "string", "1:2 (sheet, view or section)", "views", "array", "['front'] or [{view:'right',at:[x,y],scale}] (front|back|left|right|top|bottom|iso|standard)", "view", "string", "A view: name or number from list", "from", "string", "projected/section: the parent view", "at", "array", "[x,y] sheet mm (view centre, annotation)", "through", "array", "section: model point [x,y,z] mm", "line", "string", "section: vertical|horizontal", "label", "string", "section letter / datum letter", "components", "array", "nohatch: component names", "source", "string", "annotations: dimxpert|model", "edge", "array", "datum/frame: model point on a drawn edge", "dim", "number", "datum/frame: attach to the dimension of this value", "symbol", "string", "frame: flatness|perpendicularity|parallelism|position|runout|total_runout…", "tol", "string", "frame: 0.05", "diameter", "boolean", "frame: Ø zone", "mmc", "boolean", "frame: Ⓜ on the tolerance", "datums", "array", "frame: ['A','C(M)']", "text", "string", "note: text (\\n = new line)", "properties", "object", "title: {DrawnBy:…, Revision:…}", "layout", "string", "balloons: square|circle|top|bottom|left|right")),
                 T("sw_measure", "Mass, volume, bounding box, material, configurations, custom properties.", S("bodies", "boolean", "List solid bodies"), true),
@@ -75,14 +75,94 @@ namespace Jeannot
         public static Result Call(string name, Dictionary<string, object> a)
         {
             if (Progress.TakeStop()) return Result.Fail(Progress.StopMessage);
+            var unknown = Normalize(name, a);
             bool shown = name != "sw_progress";
             if (shown) Progress.ToolStarted(name);
             Result r = null;
             try { r = NoSw.Contains(name) || !Conn.Running ? Dispatch(name, a) : Guarded(name, a); }
             finally { if (shown) Progress.ToolFinished(name, a, r); }
+            if (unknown != null) r.Texts.Add(unknown);
             var teach = Progress.TakeTeach();
             if (teach != null) r.Texts.Add(teach);
             return r;
+        }
+
+        // Parameters a tool reads besides its schema (kept out of the schema to keep the tool list short; see guide/usage).
+        static readonly Dictionary<string, string[]> Hidden = new Dictionary<string, string[]> {
+            { "sw_dimxpert", new[] { "secondary_plane", "tertiary_size", "tertiary_plane", "again", "compound" } },
+            { "sw_drawing", new[] { "all", "centerlines", "comma", "edges", "flip", "format", "kind", "projection", "template", "threads", "gap", "nth" } },
+            { "sw_toolbox", new[] { "config", "material" } },
+            { "sw_inspect", new[] { "as", "limit" } },
+            { "sw_call", new[] { "as" } },
+            { "sw_api_reflect", new[] { "limit" } },
+            { "sw_run", new[] { "max" } },
+            { "sw_command", new[] { "module" } },
+            { "sw_tree", new[] { "limit" } },
+            { "sw_docs_search", new[] { "snippets" } },
+            { "sw_docs_read", new[] { "max" } },
+            { "sw_docs_toc", new[] { "max" } },
+            { "sw_view", new[] { "clean" } },
+            { "sw_journal", new[] { "lines", "raw" } },
+            { "sw_learn", new[] { "tags" } },
+            { "sw_progress", new[] { "teach_wait_s" } },
+        };
+        // Tools whose extra keys are open-ended (sw_toolbox: grid choices by name, e.g. "Length":30).
+        static readonly HashSet<string> OpenKeys = new HashSet<string> { "sw_toolbox" };
+        static Dictionary<string, Dictionary<string, string>> types;
+
+        /// MCP clients may send a value as text: a parameter missing from the schema always, a typed one sometimes
+        /// ("0.05", "true", "[1,2]", even "\"20mm\""). Values are turned back into numbers, booleans and JSON by the
+        /// schema type (text parameters are left alone). Returns a warning for parameters the tool does not read.
+        public static string Normalize(string name, Dictionary<string, object> a)
+        {
+            if (a == null || a.Count == 0) return null;
+            if (types == null)
+            {
+                var t = new Dictionary<string, Dictionary<string, string>>();
+                foreach (Dictionary<string, object> tool in List())
+                {
+                    var props = (Dictionary<string, object>)((Dictionary<string, object>)tool["inputSchema"])["properties"];
+                    t[(string)tool["name"]] = props.ToDictionary(kv => kv.Key, kv => (string)((Dictionary<string, object>)kv.Value)["type"]);
+                }
+                types = t;
+            }
+            Dictionary<string, string> declared;
+            if (!types.TryGetValue(name, out declared)) return null;
+            string[] hidden;
+            Hidden.TryGetValue(name, out hidden);
+            var unknown = new List<string>();
+            foreach (var k in a.Keys.ToList())
+            {
+                string type;
+                bool known = declared.TryGetValue(k, out type);
+                if (!known && (hidden == null || !hidden.Contains(k)) && !OpenKeys.Contains(name)) unknown.Add(k);
+                a[k] = Coerce(a[k], type);
+            }
+            if (unknown.Count == 0) return null;
+            return "warning: " + name + " has no parameter " + string.Join(", ", unknown.Select(k => "'" + k + "'")) + " (ignored). Parameters: "
+                + string.Join(", ", declared.Keys.Concat(hidden ?? new string[0]));
+        }
+
+        /// A text value back to the type the schema gives (type null: not in the schema, guessed from the text).
+        static object Coerce(object v, string type)
+        {
+            var s = v as string;
+            if (s == null || type == "string") return v;
+            s = s.Trim();
+            if (type == null && s.Length >= 2 && s[0] == '"' && s[s.Length - 1] == '"')
+            {
+                try { return Program.Json.DeserializeObject(s); } catch { return v; }
+            }
+            double d;
+            if ((type == null || type == "number" || type == "integer") && double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out d))
+                return type == "integer" ? (object)(int)Math.Round(d) : d;
+            if ((type == null || type == "boolean") && (s.Equals("true", StringComparison.OrdinalIgnoreCase) || s.Equals("false", StringComparison.OrdinalIgnoreCase)))
+                return s.Equals("true", StringComparison.OrdinalIgnoreCase);
+            if ((type == null || type == "array" || type == "object") && (s.StartsWith("[") || s.StartsWith("{")))
+            {
+                try { return Program.Json.DeserializeObject(s); } catch { return v; }
+            }
+            return v;
         }
 
         static Result Guarded(string name, Dictionary<string, object> a)

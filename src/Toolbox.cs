@@ -156,6 +156,11 @@ namespace Jeannot
         static Result Sizes(PartType t, string size, Dictionary<string, object> a)
         {
             var sb = new StringBuilder(t.Title + "  (master " + t.Filename + ")\n");
+            // filters by name, at the top level or under options:{…} (as make takes them)
+            a = new Dictionary<string, object>(a);
+            object o;
+            if (a.TryGetValue("options", out o) && o is Dictionary<string, object>)
+                foreach (var kv in (Dictionary<string, object>)o) a[kv.Key] = kv.Value;
             // values that come with the size (bore, OD, width…): filters, and shown next to each size when filtering
             var fixedGrids = t.Grids.Where(g => g.Name != "" && !g.Name.StartsWith("*") && g.Type.Equals("Disabled", StringComparison.OrdinalIgnoreCase)
                 && Regex.IsMatch(g.ValueList, @"^\{\[[^\]]+\]\}$")).ToList();

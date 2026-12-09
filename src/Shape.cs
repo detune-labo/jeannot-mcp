@@ -252,10 +252,13 @@ namespace Jeannot
         }
 
         // ------------------------------------------------------------------ small helpers
+        /// A length in document units; text with a unit ("20mm") is converted, text without one is document units too.
         static double Len(object o, double um)
         {
-            if (o is string) return (double)Reflect.Convert(o, typeof(double));
-            return Convert.ToDouble(o, CultureInfo.InvariantCulture) * um;
+            var s = o as string;
+            double d;
+            if (s != null && !double.TryParse(s.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out d)) return (double)Reflect.Convert(o, typeof(double));
+            return Convert.ToDouble(s != null ? (object)s.Trim() : o, CultureInfo.InvariantCulture) * um;
         }
         static double[] Point(object o, double um)
         {

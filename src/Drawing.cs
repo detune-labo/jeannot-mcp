@@ -622,6 +622,8 @@ namespace Jeannot
         {
             var text = Str(a, "text");
             if (string.IsNullOrEmpty(text)) return Result.Fail("note needs text (\\n for new lines) and at:[x,y] (top left, sheet mm)");
+            // a client may pass the two characters \ n instead of a line break
+            text = text.Replace("\r\n", "\n").Replace("\\n", "\n");
             var at = Point(a, "at");
             dwg.EditSheet();
             doc.ClearSelection2(true);
@@ -872,6 +874,8 @@ namespace Jeannot
             var s = Convert.ToString(o, Inv);
             var hit = views.FirstOrDefault(v => string.Equals(v.Name, s, StringComparison.OrdinalIgnoreCase));
             if (hit != null) return hit;
+            int n;   // the view's number given as text ("1"), as the schema types it
+            if (int.TryParse(s.Trim(), NumberStyles.Integer, Inv, out n) && n >= 1 && n <= views.Count) return views[n - 1];
             err = "no view '" + s + "'. Views: " + string.Join(", ", views.Select((v, i) => (i + 1) + " '" + v.Name + "'"));
             return null;
         }
