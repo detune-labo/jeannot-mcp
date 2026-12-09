@@ -175,8 +175,10 @@ namespace Jeannot
                 {
                     var sh = (Sheet)dwg.GetCurrentSheet();
                     bool firstAngle = ((double[])sh.GetProperties2())[4] != 0;
+                    var known = new HashSet<string>(Views(dwg).Select(x => x.Name));
                     bool ok = firstAngle ? dwg.Create1stAngleViews2(path) : dwg.Create3rdAngleViews2(path);
                     sb.Append((ok ? "standard views (" : "standard views FAILED (") + (firstAngle ? "first angle" : "third angle") + ")\n");
+                    foreach (var nv in Views(dwg).Where(x => !known.Contains(x.Name))) sb.Append("  " + nv.Name + ": " + HiddenLines(nv, Bool(d, "hidden", true)) + "\n");
                     continue;
                 }
                 int id;
@@ -188,9 +190,12 @@ namespace Jeannot
                 int num, den;
                 if (sc != null && ParseScale(sc, out num, out den)) { v.UseSheetScale = 0; v.ScaleDecimal = (double)num / den; }
                 else v.UseSheetScale = 1;
+                // IRAM: orthographic views show hidden edges dashed; pictorial (axonometric) views do not
+                bool pictorial = name == "iso" || name == "trimetric" || name == "dimetric";
+                string hl = HiddenLines(v, Bool(d, "hidden", !pictorial));
                 doc.EditRebuild3();
                 MoveTo(v, at[0], at[1]);
-                sb.Append("created " + Describe(v) + "\n");
+                sb.Append("created " + Describe(v) + ", " + hl + "\n");
             }
             doc.EditRebuild3();
             sb.Append(Overlaps(dwg));
@@ -209,9 +214,10 @@ namespace Jeannot
             var v = dwg.CreateUnfoldedViewAt3(at[0] / 1000, at[1] / 1000, 0, false);
             doc.ClearSelection2(true);
             if (v == null) return Result.Fail("projected view not created");
+            string hl = HiddenLines(v, Bool(a, "hidden", true));
             doc.EditRebuild3();
             MoveTo(v, at[0], at[1]);
-            return Result.Text("created " + Describe(v) + "\n" + Overlaps(dwg));
+            return Result.Text("created " + Describe(v) + ", " + hl + "\n" + Overlaps(dwg));
         }
 
         static Result Move(ModelDoc2 doc, DrawingDoc dwg, Dictionary<string, object> a)
@@ -292,6 +298,8 @@ namespace Jeannot
                 return Result.Fail("section not created (does the line cross the model in " + parent.Name + "? through= is a model point in mm)");
             }
             doc.ClearSelection2(true);
+            // IRAM: a section shows no hidden edges (it would inherit its parent's dashed ones)
+            string hlSec = HiddenLines(v, Bool(a, "hidden", false));
             string sc = Str(a, "scale");
             int num, den;
             if (sc != null && ParseScale(sc, out num, out den)) { v.UseSheetScale = 0; v.ScaleDecimal = (double)num / den; }
@@ -299,7 +307,7 @@ namespace Jeannot
             MoveTo(v, at[0], at[1]);
             doc.EditRebuild3();
             int hatches = ((object[])v.GetFaceHatches() ?? new object[0]).Length;
-            return Result.Text("section " + label + "-" + label + ": " + Describe(v) + ", " + hatches + " hatched face(s)\n" + Overlaps(dwg));
+            return Result.Text("section " + label + "-" + label + ": " + Describe(v) + ", " + hatches + " hatched face(s), " + hlSec + "\n" + Overlaps(dwg));
         }
 
         static Result NoHatch(ModelDoc2 doc, DrawingDoc dwg, Dictionary<string, object> a)
@@ -876,6 +884,15 @@ namespace Jeannot
             doc.ClearSelection2(true);
             Redraw(doc);
             return Result.Text(sb.ToString() + Dangling(dwg));
+        }
+
+        /// Hidden edges dashed (orthographic views) or removed (sections, axonometric views), as IRAM drawings show them.
+        static string HiddenLines(View v, bool show)
+        {
+            int mode = show ? (int)swDisplayMode_e.swHIDDEN_GREYED : (int)swDisplayMode_e.swHIDDEN;
+            v.SetDisplayMode4(false, mode, false, false, true);
+            bool ok = v.GetDisplayMode2() == mode;
+            return (show ? "hidden edges dashed" : "no hidden edges") + (ok ? "" : " (NOT applied: display mode " + v.GetDisplayMode2() + ")");
         }
 
         /// Each paragraph broken at spaces into lines of at most maxChars; a continuation keeps the paragraph's indent

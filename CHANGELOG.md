@@ -1,6 +1,8 @@
 # Changelog
 
 ## 0.3.0 — unreleased
+- **`sw_drawing` hidden edges as IRAM draws them (user's review, 9/12):** orthographic views show hidden edges dashed;
+  sections and axonometric views show none (they used the template's mode); `hidden:` overrides it.
 - **`sw_drawing` edits what is on the sheet (the Brida's one-off scripts, decision 1a.7):** `edit` lists the sheet's
   dimensions, frames, datums and notes (not the title block's) and moves, deletes, retexts or makes basic the one picked
   by kind, text, value or view, refusing an ambiguous pick with a numbered list. `annotations` keeps only `dims=[…]`,

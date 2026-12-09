@@ -176,7 +176,9 @@ its outline; model points are mm in the model's coordinates (mapped through the 
    (`projection=third` for ASME), decimal comma in frames (`comma:false` to keep the point), centre lines and marks added
    to new views (`centerlines:false`). The scale asked for is applied again after the first view (SOLIDWORKS rescales
    the sheet to fit it). View names: front, back, left, right, top, bottom, iso, trimetric, dimetric (the model's own
-   standard views, whatever the template's orientation), or `standard` (three views).
+   standard views, whatever the template's orientation), or `standard` (three views). Hidden edges as IRAM draws them:
+   dashed in orthographic views (named, standard and projected), removed in sections and axonometric views (iso,
+   trimetric, dimetric); `hidden:true|false` on a view, `projected` or `section` overrides it.
 2. `views` (more model views), `projected from=1 at=[x,y]` (the side gives the direction), `move view=2 at=[x,y]`
    (aligned views only move along their alignment), `scale view=2 scale=2:1` (or `sheet`; without view: the sheet),
    `list` (sheet, views with type, model, scale, centre, size, the model origin on the sheet, the direction the view

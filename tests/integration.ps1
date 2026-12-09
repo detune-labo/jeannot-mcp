@@ -269,9 +269,11 @@ Tool "sw_dimxpert" '{"action":"scheme","type":"turned","select":[{"face":"plane"
 Tool "sw_file" '{"action":"save"}' | Out-Null
 $o = Tool "sw_drawing" '{"action":"new","size":"A3","scale":"1:1","model":"disc.SLDPRT","views":[{"view":"front","at":[250,170]}]}'
 Check "new A3 sheet at 1:1 with the front view centred at 250,170" ($o -match "scale 1:1, first angle, format a3 - iso" -and $o -match "centre 250, 170") $o
+Check "a standard view shows hidden edges dashed (IRAM)" ($o -match "hidden edges dashed" -and $o -notmatch "NOT applied") $o
 # "from" is typed as text in the schema: an MCP client sends the view number as "1"
 $o = Tool "sw_drawing" '{"action":"section","from":"1","line":"vertical","label":"A","at":[120,170]}'
 Check "section A-A through the axis, centred at 120,170, hatched" ($o -match "section A-A" -and $o -match "centre 120, 170" -and $o -match "[1-9]\d* hatched") $o
+Check "a section shows no hidden edges (IRAM)" ($o -match "no hidden edges" -and $o -notmatch "NOT applied") $o
 $o = Tool "sw_drawing" '{"action":"annotations"}'
 Check "DimXpert import reports how many of the model's annotations came in, and why not the rest" ($o -match "DimXpert: \d+ of 8 model annotations" -and ($o -match "DimXpert: 8 of 8" -or $o -match "looks along")) $o
 Check "when some stay out, it names the standard view that would take them" ($o -match "DimXpert: 8 of 8" -or $o -match "the '(front|top|right|back|bottom|left)' standard view of this model looks that way") $o

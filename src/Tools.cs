@@ -91,7 +91,7 @@ namespace Jeannot
         // Parameters a tool reads besides its schema (kept out of the schema to keep the tool list short; see guide/usage).
         static readonly Dictionary<string, string[]> Hidden = new Dictionary<string, string[]> {
             { "sw_dimxpert", new[] { "secondary_plane", "tertiary_size", "tertiary_plane", "again", "compound" } },
-            { "sw_drawing", new[] { "all", "centerlines", "comma", "edges", "flip", "format", "kind", "projection", "template", "threads", "gap", "nth", "do", "match", "by", "dims", "basic", "width", "format" } },
+            { "sw_drawing", new[] { "all", "centerlines", "comma", "edges", "flip", "format", "kind", "projection", "template", "threads", "gap", "nth", "do", "match", "by", "dims", "basic", "width", "format", "hidden" } },
             { "sw_toolbox", new[] { "config", "material" } },
             { "sw_mate", new[] { "lock_rotation" } },
             { "sw_inspect", new[] { "as", "limit" } },
