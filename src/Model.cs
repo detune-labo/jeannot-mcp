@@ -253,6 +253,7 @@ namespace Jeannot
                 sm.AddToDB = true;
                 var ents = new Dictionary<string, Ent>(StringComparer.OrdinalIgnoreCase);
                 var dimsMade = new List<Dimension>();
+                var dimsOn = new List<string>();
                 string breaker = null;   // the first relation or dimension after which the sketch was over-defined
                 try
                 {
@@ -385,6 +386,7 @@ namespace Jeannot
                             }
                             if (d.ContainsKey("name")) dim.Name = (string)d["name"];
                             dimsMade.Add(dim);   // reported after the sketch gets its name: FullName carries it
+                            dimsOn.Add(string.Join(",", refs));
                             Breaks(sketch, ref breaker, "dimension on " + string.Join(",", refs));
                         }
                     }
@@ -396,8 +398,15 @@ namespace Jeannot
                 var status = (swConstrainedStatus_e)sketch.GetConstrainedStatus();
                 if (a.TryGetValue("name", out o)) sketchFeat.Name = (string)o;
                 sb.Insert(0, sketchFeat.Name + ": " + status.ToString().Replace("sw", "") + ", " + ents.Count + " entities | " + Axes(app, sketch) + "\n");
-                foreach (var dim in dimsMade)
-                    sb.Append("dim ").Append(dim.FullName).Append(" = ").Append(N(dim.SystemValue / (dim.GetType() == (int)swDimensionParamType_e.swDimensionParamTypeDoubleAngular ? Math.PI / 180 : unitM))).Append('\n');
+                for (int di = 0; di < dimsMade.Count; di++)
+                {
+                    var dim = dimsMade[di];
+                    sb.Append("dim ").Append(dim.FullName).Append(" = ").Append(N(dim.SystemValue / (dim.GetType() == (int)swDimensionParamType_e.swDimensionParamTypeDoubleAngular ? Math.PI / 180 : unitM)));
+                    // SOLIDWORKS turns a dimension that would over-define the sketch into a driven (reference) one without saying so
+                    if (dim.DrivenState == (int)swDimensionDrivenState_e.swDimensionDriven)
+                        sb.Append("  <- driven (reference): the dimension on ").Append(dimsOn[di]).Append(" would have over-defined the sketch, so it does not control it: remove it or a relation it duplicates");
+                    sb.Append('\n');
+                }
                 if (status == swConstrainedStatus_e.swOverConstrained || status == swConstrainedStatus_e.swNoSolution)
                 {
                     if (breaker != null) sb.Append("over-defined by: ").Append(breaker).Append(" (the sketch was not over-defined before it: remove or change this one)\n");

@@ -247,6 +247,9 @@ Tool "sw_file" '{"action":"new","kind":"part","units":"mm"}' | Out-Null
 $o = Tool "sw_sketch" '{"entities":[{"id":"a","line":[0,0,0,60]},{"id":"b","line":[0,60,100,60]}],"relations":[["coincident","a.start","origin"],["coincident","a.end","b.start"],["vertical","a"],["horizontal","b"]],"dims":[{"of":["b"],"value":100,"name":"Width"},{"of":["a"],"value":60,"name":"Height"}],"name":"L profile"}'
 Check "dimensions reported with the sketch's final name" ($o -match "dim Width@L profile@" -and $o -notmatch "@Croquis\d|@Sketch\d") $o
 Check "a coincidence that already holds is a note, not a warning" ($o -match "note: a.end,b.start are already coincident" -and $o -notmatch "warning: relation sgCOINCIDENT") $o
+# A second dimension on the same length: SOLIDWORKS makes it driven instead of over-defining; the agent must be told.
+$o = Tool "sw_sketch" '{"entities":[{"id":"l","line":[0,0,30,0]}],"relations":[["coincident","l.start","origin"],["horizontal","l"]],"dims":[{"of":["l"],"value":30,"name":"L1"},{"of":["l.end","origin"],"value":30,"name":"L2","dir":"h"}],"name":"Twice","plane":"top"}'
+Check "a dimension made driven is reported" ($o -match "dim L2@Twice@\S+ = 30\s+<- driven" -and $o -notmatch "L1@Twice@\S+ = 30\s+<- driven") $o
 Tool "sw_file" '{"action":"close"}' | Out-Null
 
 "== modal dialog guard"
