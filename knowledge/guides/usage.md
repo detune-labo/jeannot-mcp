@@ -195,6 +195,10 @@ its outline; model points are mm in the model's coordinates (mapped through the 
      views and the drawing views: if a section got none, place it on the other side (or `flip:true`). Otherwise use
      `source=model` and put datums and frames on the drawing (below). Tolerances stay in the model either way.
    - Imported annotations only appear after the views are drawn again: the tool redraws before counting.
+   - **Never dimension what a view does not show (IRAM):** `annotations`, `edit` and `sw_check` flag dimensions on a
+     face the view hides (`HIDDEN in 'view': Ø44.52`, `[on a hidden face]`): dimension those in a section that cuts them
+     (or make one) and delete them from the view. Judged: cylinders seen from the side (by their silhouettes) and faces
+     seen face-on; planes seen edge-on, chamfers, radii and model dimensions on sketch edges are not judged.
    - `dims=[44.525,86]` keeps only the dimensions of those values among the ones this import added (the rest are
      deleted; values not found are named); `basic:true` makes the added ones basic (theoretically exact, boxed).
    - A diameter dimension on a cosmetic thread shows the thread's callout (`M42x1,5-6g`) instead of Ø42 ± tolerance

@@ -280,6 +280,7 @@ Check "when some stay out, it names the standard view that would take them" ($o 
 $o = Tool "sw_drawing" '{"action":"annotations","source":"model","dims":[60,20,10,99]}'
 Check "model dimensions inserted" ($o -match "Vista[^:]*: [1-9]\d* annotation\(s\) added") $o
 Check "dims filter keeps the values asked for and names the missing one" ($o -match "dims filter: kept .*60" -and $o -match "NOT found: 99") $o
+Check "the hidden-face check runs on the imported dimensions" ($o -notmatch "hidden-face check skipped|Exception") $o
 $o = Tool "sw_drawing" '{"action":"arrange","view":1}'
 Check "dimensions arranged" ($o -match "dimension\(s\) arranged" -and $o -notmatch "NOT arranged") $o
 $o = Tool "sw_drawing" '{"action":"frame","view":1,"symbol":"perpendicularity","tol":"0.08","diameter":true,"mmc":true,"datums":["A"],"dim":20,"at":[300,230]}'

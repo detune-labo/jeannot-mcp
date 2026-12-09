@@ -1,6 +1,8 @@
 # Changelog
 
 ## 0.3.0 — unreleased
+- **Dimensions on hidden faces flagged (IRAM, user's review 9/12):** `sw_drawing annotations`, `edit` and `sw_check`
+  name the dimensions that stand on a face the view hides (a bore seen from the side) and point to a section.
 - **`sw_drawing` hidden edges as IRAM draws them (user's review, 9/12):** orthographic views show hidden edges dashed;
   sections and axonometric views show none (they used the template's mode); `hidden:` overrides it.
 - **`sw_drawing` edits what is on the sheet (the Brida's one-off scripts, decision 1a.7):** `edit` lists the sheet's

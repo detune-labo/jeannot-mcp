@@ -422,6 +422,7 @@ namespace Jeannot
             Redraw(doc);
             foreach (var v in views)
                 sb.Append(v.Name + ": " + (v.GetAnnotationCount() - before[v.Name]) + " annotation(s) added, " + v.GetAnnotationCount() + " in all\n");
+            sb.Append(HiddenDimsReport(dwg, views));
             if (source != "model")
             {
                 // DimXpert annotations come only into a view looking along their annotation view: say how many stay out
@@ -813,7 +814,14 @@ namespace Jeannot
             string kind = (Str(a, "kind") ?? "any").ToLowerInvariant();
             string text = Str(a, "match");
             object o;
-            var hits = Annos(dwg, Bool(a, "format", false)).AsEnumerable();
+            var allAnnos = Annos(dwg, Bool(a, "format", false));
+            foreach (var g in allAnnos.Where(x => x.D != null).GroupBy(x => x.V.Name))
+            {
+                int unk;
+                var h = HiddenDims(g.First().V, out unk);
+                foreach (var x in g) if (h.ContainsKey(x.A.GetName())) x.Text += " [on a hidden face]";
+            }
+            var hits = allAnnos.AsEnumerable();
             if (kind != "any") hits = hits.Where(x => x.Kind == kind || (kind == "gtol" && x.Kind == "frame"));
             if (!string.IsNullOrEmpty(text)) hits = hits.Where(x => (x.Text ?? "").IndexOf(text, StringComparison.OrdinalIgnoreCase) >= 0);
             if (a.TryGetValue("dim", out o) && o != null) { double val = Convert.ToDouble(o, Inv); hits = hits.Where(x => x.D != null && Math.Abs(Val(x.D) - val) < 1e-3); }
@@ -884,6 +892,79 @@ namespace Jeannot
             doc.ClearSelection2(true);
             Redraw(doc);
             return Result.Text(sb.ToString() + Dangling(dwg));
+        }
+
+        /// Dimensions of a view that stand on a face the view does not show (IRAM: never dimension what is hidden).
+        /// Cylinders seen from the side are judged by their silhouettes, faces seen face-on by the view's visible faces;
+        /// planes seen edge-on, chamfers, radii and other surfaces are not judged (unchecked).
+        static Dictionary<string, string> HiddenDims(View v, out int unchecked_)
+        {
+            unchecked_ = 0;
+            var res = new Dictionary<string, string>();
+            if (v.Type == (int)swDrawingViewTypes_e.swDrawingSectionView) return res;   // a section shows what it cuts
+            Func<Face2, string> fk = f => { var bx = (double[])f.GetBox(); return Math.Round(f.GetArea() * 1e8) + ":" + string.Join(",", bx.Select(q => Math.Round(q * 1e4))); };
+            var dc = v.RootDrawingComponent;
+            var comp = dc == null ? null : dc.Component;
+            var t = (double[])((MathTransform)v.ModelToViewTransform).ArrayData;
+            var dir = new[] { t[2], t[5], t[8] };
+            var faces = new HashSet<string>(((object[])v.GetVisibleEntities2(comp, (int)swViewEntityType_e.swViewEntityType_Face) ?? new object[0]).OfType<Face2>().Select(fk));
+            var sil = new HashSet<string>(((object[])v.GetVisibleEntities2(comp, (int)swViewEntityType_e.swViewEntityType_SilhouetteEdge) ?? new object[0])
+                .OfType<SilhouetteEdge>().Select(x => x.GetFace()).Where(f => f != null).Select(fk));
+            foreach (Annotation an in (object[])v.GetAnnotations() ?? new object[0])
+            {
+                if (an == null || an.GetType() != (int)swAnnotationType_e.swDisplayDimension) continue;
+                var ents = an.GetAttachedEntities3() as object[];
+                bool judged = false, hidden = false;
+                foreach (var o in ents ?? new object[0])
+                {
+                    var f = o as Face2;
+                    if (f == null) continue;
+                    var srf = (Surface)f.GetSurface();
+                    if (srf.IsCylinder())
+                    {
+                        var p = (double[])srf.CylinderParams;
+                        if (Math.Abs(p[3] * dir[0] + p[4] * dir[1] + p[5] * dir[2]) > 0.01) continue;
+                        judged = true; if (!sil.Contains(fk(f))) hidden = true;
+                    }
+                    else if (srf.IsPlane())
+                    {
+                        var p = (double[])srf.PlaneParams;
+                        if (Math.Abs(p[0] * dir[0] + p[1] * dir[1] + p[2] * dir[2]) < 0.99) continue;
+                        judged = true; if (!faces.Contains(fk(f))) hidden = true;
+                    }
+                }
+                if (hidden) res[an.GetName()] = "on a hidden face";
+                else if (!judged) unchecked_++;
+            }
+            return res;
+        }
+
+        /// The warning lines for dimensions on hidden faces in these views, with the fix IRAM asks for.
+        internal static string HiddenDimsReport(DrawingDoc dwg, IEnumerable<View> views)
+        {
+            var sb = new StringBuilder();
+            var sections = Views(dwg).Where(x => x.Type == (int)swDrawingViewTypes_e.swDrawingSectionView).Select(x => "'" + x.Name + "'").ToList();
+            foreach (var v in views)
+            {
+                int unk;
+                var h = HiddenDims(v, out unk);
+                if (h.Count == 0) continue;
+                var names = new List<string>();
+                foreach (Annotation an in (object[])v.GetAnnotations() ?? new object[0])
+                    if (an != null && h.ContainsKey(an.GetName())) names.Add(DimLabel((DisplayDimension)an.GetSpecificAnnotation()));
+                sb.Append("HIDDEN in '" + v.Name + "' (IRAM: never dimension what the view does not show): " + string.Join(", ", names) + "\n"
+                    + "  dimension them in a section that cuts them" + (sections.Count > 0 ? " (" + string.Join(", ", sections) + ", or a new one)" : ": action=section from='" + v.Name + "' through the axis")
+                    + ", then delete them here (action=edit do=delete)\n");
+            }
+            return sb.ToString();
+        }
+
+        static string DimLabel(DisplayDimension d)
+        {
+            string pre = d.GetText((int)swDimensionTextParts_e.swDimensionTextPrefix) ?? "";
+            string all = d.GetText((int)swDimensionTextParts_e.swDimensionTextAll) ?? "";
+            if (all != "" && all != "<DIM>") return all.Replace("<MOD-DIAM>", "Ø");
+            return (pre.Contains("DIAM") ? "Ø" : "") + F(Val(d));
         }
 
         /// Hidden edges dashed (orthographic views) or removed (sections, axonometric views), as IRAM drawings show them.
