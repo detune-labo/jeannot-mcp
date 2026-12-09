@@ -269,6 +269,7 @@ Tool "sw_dimxpert" '{"action":"scheme","type":"turned","select":[{"face":"plane"
 Tool "sw_file" '{"action":"save"}' | Out-Null
 $o = Tool "sw_drawing" '{"action":"new","size":"A3","scale":"1:1","model":"disc.SLDPRT","views":[{"view":"front","at":[250,170]}]}'
 Check "new A3 sheet at 1:1 with the front view centred at 250,170" ($o -match "scale 1:1, first angle, format a3 - iso" -and $o -match "centre 250, 170") $o
+Check "views made at the scale asked for (no automatic rescale of the sheet)" ($o -match "scale 1:1 \(sheet\)" -and $o -notmatch "WARNING the sheet changed") $o
 Check "a standard view shows hidden edges dashed (IRAM)" ($o -match "hidden edges dashed" -and $o -notmatch "NOT applied") $o
 # "from" is typed as text in the schema: an MCP client sends the view number as "1"
 $o = Tool "sw_drawing" '{"action":"section","from":"1","line":"vertical","label":"A","at":[120,170]}'

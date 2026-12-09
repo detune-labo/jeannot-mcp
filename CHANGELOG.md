@@ -1,6 +1,8 @@
 # Changelog
 
 ## 0.3.0 — unreleased
+- **`sw_drawing` views at the scale asked for (1a.14):** the cause of the 1:2 sheet was SOLIDWORKS' "automatically
+  scale new drawing views" option; it is off while views are made (restored after), instead of resetting the scale later.
 - **Dimensions on hidden faces flagged (IRAM, user's review 9/12):** `sw_drawing annotations`, `edit` and `sw_check`
   name the dimensions that stand on a face the view hides (a bore seen from the side) and point to a section.
 - **`sw_drawing` hidden edges as IRAM draws them (user's review, 9/12):** orthographic views show hidden edges dashed;

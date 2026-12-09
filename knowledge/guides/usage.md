@@ -174,8 +174,8 @@ its outline; model points are mm in the model's coordinates (mapped through the 
 1. `action=new size=A3 scale=1:1 model=Brida.SLDPRT views=[{"view":"right","at":[270,170]}]`: drawing from the default
    template, ISO sheet format of that size (`format=din|bsi|…` or a `.slddrt` path; A4 is portrait), first angle
    (`projection=third` for ASME), decimal comma in frames (`comma:false` to keep the point), centre lines and marks added
-   to new views (`centerlines:false`). The scale asked for is applied again after the first view (SOLIDWORKS rescales
-   the sheet to fit it). View names: front, back, left, right, top, bottom, iso, trimetric, dimetric (the model's own
+   to new views (`centerlines:false`). Views are made with SOLIDWORKS' "automatically scale new drawing views" option off (restored
+   afterwards), so they come at the scale asked for and where asked. View names: front, back, left, right, top, bottom, iso, trimetric, dimetric (the model's own
    standard views, whatever the template's orientation), or `standard` (three views). Hidden edges as IRAM draws them:
    dashed in orthographic views (named, standard and projected), removed in sections and axonometric views (iso,
    trimetric, dimetric); `hidden:true|false` on a view, `projected` or `section` overrides it.

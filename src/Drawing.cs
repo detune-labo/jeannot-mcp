@@ -104,13 +104,15 @@ namespace Jeannot
             if (a.ContainsKey("views") || a.ContainsKey("model"))
             {
                 var r = AddViews(doc, dwg, a, sb);
-                // the first view can rescale the sheet (auto scale on view creation): the scale asked for wins
-                if (a.ContainsKey("scale"))
+                // views are made with auto scaling off; say so if the sheet still changed scale
+                var sp = (double[])sh.GetProperties2();
+                if (!r.IsError && Math.Abs(sp[2] / sp[3] - (double)num / den) > 1e-9)
                 {
                     sh.SetScale(num, den, true, false);
                     doc.ForceRebuild3(false);
-                    if (!r.IsError) r = Result.Text(sb + "sheet scale " + num + ":" + den + "\n" + List(doc, dwg));
+                    r = Result.Text(sb + "WARNING the sheet changed to " + F(sp[2]) + ":" + F(sp[3]) + " with the first view; set back to " + num + ":" + den + " (check the views' places)\n" + List(doc, dwg));
                 }
+                else if (!r.IsError) r = Result.Text(sb + List(doc, dwg));
                 return r;
             }
             sb.Append(List(doc, dwg));
@@ -139,7 +141,18 @@ namespace Jeannot
         }
 
         // ------------------------------------------------------------------ views
+        /// Views at the sheet's scale: SOLIDWORKS' "automatically scale new drawing views" option (on by default) would
+        /// rescale the sheet at the first view (1:2, 2:1) and place it at that scale. Off while views are made, then restored.
         static Result AddViews(ModelDoc2 doc, DrawingDoc dwg, Dictionary<string, object> a, StringBuilder sb)
+        {
+            var app = Conn.App;
+            bool auto = app.GetUserPreferenceToggle((int)swUserPreferenceToggle_e.swAutomaticScaling3ViewDrawings);
+            if (auto) app.SetUserPreferenceToggle((int)swUserPreferenceToggle_e.swAutomaticScaling3ViewDrawings, false);
+            try { return AddViewsAtScale(doc, dwg, a, sb); }
+            finally { if (auto) app.SetUserPreferenceToggle((int)swUserPreferenceToggle_e.swAutomaticScaling3ViewDrawings, true); }
+        }
+
+        static Result AddViewsAtScale(ModelDoc2 doc, DrawingDoc dwg, Dictionary<string, object> a, StringBuilder sb)
         {
             var app = Conn.App;
             string path = Str(a, "model");
