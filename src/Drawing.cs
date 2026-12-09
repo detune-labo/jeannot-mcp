@@ -929,7 +929,7 @@ namespace Jeannot
             if (parent == null)
             {
                 var c = Centre(target); var ol = Outline(target);
-                double side = ol[2] - ol[0] + 30;
+                double side = ol[2] - ol[0] + 60;   // room for the section's diameter dimensions in between
                 var at = c[0] - side > 30 ? new[] { c[0] - side, c[1] } : new[] { c[0] + side, c[1] };
                 doc.ClearSelection2(true);
                 doc.Extension.SelectByID2(target.Name, "DRAWINGVIEW", 0, 0, 0, false, 0, null, 0);
@@ -981,7 +981,9 @@ namespace Jeannot
             if (Bool(a, "annotations", true))
             {
                 var ar = Annotations(doc, dwg, new Dictionary<string, object> { { "view", sec.Name } });
-                sb.Append(string.Join("\n", ar.Texts));
+                sb.Append(string.Join("\n", ar.Texts) + "\n");
+                var arr = Arrange(doc, dwg, new Dictionary<string, object> { { "view", sec.Name } });
+                sb.Append(string.Join("\n", arr.Texts));
             }
             return Result.Text(sb.ToString().TrimEnd() + "\n" + Overlaps(dwg));
         }

@@ -2,7 +2,8 @@
 
 ## 0.3.0 — unreleased
 - **`sw_drawing section replace=` (user's criterion, 9/12):** a view with several dimensions on hidden faces is replaced
-  by a section looking the same way, in its place, with the annotations; the hidden check waits for SOLIDWORKS to
+  by a section looking the same way, in its place, with the annotations arranged (the view for the cutting line
+  leaves room for the diameters); the hidden check waits for SOLIDWORKS to
   finish a view's silhouettes (right after an import some are missing) and judges a cylinder by axis and radius.
 - **`sw_drawing sheet` (1b.11):** lists the sheets and deletes or clears one safely: without `confirm:true` it only says
   what would go, and checks afterwards that it went (the real case had to select everything on the sheet by hand).
