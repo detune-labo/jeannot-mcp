@@ -2,7 +2,8 @@
 #   powershell -ExecutionPolicy Bypass -File tests\integration.ps1
 # One Jeannot process (MCP over stdin/stdout) serves the whole run, so the progress window stays open and shows the
 # test as a task: one step per section, the tool being run, failures so far. Stop in the window ends the test.
-param([string]$Exe = (Join-Path $PSScriptRoot "..\bin\jeannot.exe"))
+# At the end the window stays with the result until the user presses OK in it (3 min at most); -NoWait closes it at once.
+param([string]$Exe = (Join-Path $PSScriptRoot "..\bin\jeannot.exe"), [switch]$NoWait)
 $exe = $Exe
 $fail = 0
 $unknownParams = @()
@@ -59,6 +60,18 @@ function Section($title) {
 function Clear-Ws { Get-ChildItem $ws -Force -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue }
 function Stop-Test($code) {
     try { Tool "sw_progress" '{"done":true}' | Out-Null } catch { }
+    if (-not $NoWait) {
+        # closing the process closes the window: first let the user read the result and press OK
+        Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+        $cond = New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::ProcessIdProperty), $server.Id
+        "the result stays in the Jeannot window: press OK there to finish (or wait 3 minutes)"
+        $until = (Get-Date).AddMinutes(3)
+        while ((Get-Date) -lt $until) {
+            $win = [Windows.Automation.AutomationElement]::RootElement.FindFirst([Windows.Automation.TreeScope]::Children, $cond)
+            if (-not $win -or $win.Current.IsOffscreen) { break }
+            Start-Sleep -Milliseconds 500
+        }
+    }
     $stdin.Close(); if (-not $server.WaitForExit(15000)) { $server.Kill() }
     Remove-Item $ws -Recurse -Force -ErrorAction SilentlyContinue
     exit $code
