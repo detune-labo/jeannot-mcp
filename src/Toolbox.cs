@@ -224,14 +224,26 @@ namespace Jeannot
             if (a.TryGetValue("options", out o) && o is Dictionary<string, object>)
                 foreach (var kv in (Dictionary<string, object>)o) choices[kv.Key] = Convert.ToString(kv.Value, Inv);
             string err;
-            var ev = t.Evaluate(size, choices, false, out err);
+            object cu;
+            bool custom = a.TryGetValue("custom", out cu) && cu is bool && (bool)cu;
+            var ev = t.Evaluate(size, choices, false, out err, custom);
             if (ev == null) return Result.Fail(err);
 
             string cfgName = Str(a, "config") ?? ev.ConfigName();
             foreach (var g in t.Grids.Where(x => ev.Shown(x))) ev.Value(g);      // resolve every choice, so the defaults are known
-            string designation = ev.Designation();
+            string english = ev.Designation();
+            bool es = Spanish();
+            if (ev.NonStandard.Count > 0 && Str(a, "config") == null) cfgName += " NS";   // never confused with the standard size
+            string designation = Str(a, "description") ?? (es ? ToSpanish(english) : english);
+            if (ev.NonStandard.Count > 0)
+            {
+                // a non-standard size says so in its description, also in one given by hand
+                english += " (non-standard)";
+                designation += es ? " (fuera de norma)" : " (non-standard)";
+            }
             string norma = t.Norm();
-            var master = Master(browser, t.Filename);
+            string masterNote;
+            var master = Master(browser, t, out masterNote);
             if (master == null) return Result.Fail("master " + t.Filename + " not found under " + browser);
             var path = Config.Resolve(Str(a, "path") ?? Path.Combine("Toolbox", Safe(t.BaseName()) + ".SLDPRT"));
             var werr = Config.CheckWritable(path);
@@ -249,7 +261,8 @@ namespace Jeannot
                 }
 
             var sb = new StringBuilder();
-            if (ev.Defaulted.Count > 0) sb.Append("defaults taken (choose by name to change): " + string.Join("; ", ev.Defaulted.Distinct()) + "\n");
+            if (ev.NonStandard.Count > 0) sb.Append("NON-STANDARD (custom:true): " + string.Join("; ", ev.NonStandard) + "\n");
+            if (masterNote != null) sb.Append(masterNote + "\n");
             int e = 0, w = 0;
             bool fresh = !File.Exists(path);
             if (fresh)
@@ -321,6 +334,17 @@ namespace Jeannot
             }
             if (errors.Count > 0)
                 return Result.Fail(sb + "rebuild errors in " + string.Join(", ", errors) + ": not saved (the configuration '" + cfgName + "' is in the open document; check the master's equations).");
+            if (fresh)
+            {
+                // sketches the master leaves under-defined (bearings' "Clipboard"): sw_check reports them apart, not as the user's
+                var inherited = Sw.Features(doc).Where(f => f.GetTypeName2() == "ProfileFeature" || f.GetTypeName2() == "3DProfileFeature")
+                    .Where(f => { var sk = f.GetSpecificFeature2() as Sketch; return sk != null && sk.GetConstrainedStatus() != (int)swConstrainedStatus_e.swFullyConstrained; })
+                    .Select(f => f.Name).ToList();
+                var fpm = doc.Extension.get_CustomPropertyManager("");
+                fpm.Add3(MasterProperty, (int)swCustomInfoType_e.swCustomInfoText, Path.GetFileName(master), (int)swCustomPropertyAddOption_e.swCustomPropertyReplaceValue);
+                if (inherited.Count > 0)
+                    fpm.Add3(MasterSketchesProperty, (int)swCustomInfoType_e.swCustomInfoText, string.Join(";", inherited), (int)swCustomPropertyAddOption_e.swCustomPropertyReplaceValue);
+            }
 
             // first configuration made: drop the master's own configurations
             if (fresh)
@@ -334,7 +358,7 @@ namespace Jeannot
             doc.Save3((int)swSaveAsOptions_e.swSaveAsOptions_Silent, ref e, ref w);
 
             var box = (double[])((PartDoc)doc).GetPartBox(true);
-            sb.Append((isNew ? "added" : "updated") + " configuration '" + cfgName + "' (" + designation + ")"
+            sb.Append((isNew ? "added" : "updated") + " configuration '" + cfgName + "' (" + designation + (designation != english ? " — from: " + english : "") + ")"
                 + (box == null ? "" : ", box " + F((box[3] - box[0]) / unit) + " x " + F((box[4] - box[1]) / unit) + " x " + F((box[5] - box[2]) / unit)) + "\n");
             sb.Append("saved " + path + " — configurations: " + string.Join(", ", (string[])doc.GetConfigurationNames()));
 
@@ -357,20 +381,90 @@ namespace Jeannot
             return Result.Text(sb.ToString());
         }
 
-        /// The database gives "ISO\Bolts And Screws\Hex Bolt GradeAB_ISO.SLDPRT" but the file sits one level deeper
-        /// (…\bolts and screws\hex bolts and screws\…): look for the file name under the standard's folder.
-        static string Master(string browser, string filename)
+        /// The master's exact place: <browser>\<standard folder>\<category>\<type name>\<file>, the type name read from the
+        /// standard's types table (the database's Filename leaves that folder out). Some types (fine pitch, O-rings) share a
+        /// master kept elsewhere: then the file is searched by name under the standard's folder, saying if several match.
+        static string Master(string browser, PartType t, out string note)
         {
+            note = null;
+            var filename = t.Filename;
             var direct = Path.Combine(browser, filename);
             if (File.Exists(direct)) return direct;
             var parts = filename.Replace('/', '\\').Split('\\');
+            if (!string.IsNullOrEmpty(t.TypeFolder))
+            {
+                var exact = Path.Combine(Path.Combine(browser, string.Join("\\", parts.Take(parts.Length - 1))), t.TypeFolder, parts[parts.Length - 1]);
+                if (File.Exists(exact)) return exact;
+            }
             var root = Path.Combine(browser, parts[0]);
             if (!Directory.Exists(root)) return null;
             var hits = Directory.GetFiles(root, parts[parts.Length - 1], SearchOption.AllDirectories);
             if (hits.Length == 0) return null;
-            // more than one: prefer the one whose folders contain the database's folders
+            // more than one: prefer the one whose folders contain the database's folders, and say so
             var want = parts.Take(parts.Length - 1).Select(x => x.ToLowerInvariant()).ToList();
-            return hits.OrderByDescending(h => want.Count(w => h.ToLowerInvariant().Contains("\\" + w + "\\"))).First();
+            var pick = hits.OrderByDescending(h => want.Count(w => h.ToLowerInvariant().Contains("\\" + w + "\\"))).First();
+            note = "master found by name (not in its type's folder '" + t.TypeFolder + "')"
+                + (hits.Length > 1 ? ": " + hits.Length + " files named " + parts[parts.Length - 1] + ", took " + pick.Substring(browser.Length).TrimStart('\\') : ": " + pick.Substring(browser.Length).TrimStart('\\'));
+            return pick;
+        }
+
+        public const string MasterProperty = "Jeannot Toolbox master", MasterSketchesProperty = "Jeannot master sketches";
+
+        static bool Spanish()
+        {
+            try { return (Conn.App.GetCurrentLanguage() ?? "").StartsWith("span", StringComparison.OrdinalIgnoreCase); } catch { return false; }
+        }
+
+        // English → Spanish for the descriptions (longest phrases first); what is not in the table stays as it is.
+        static readonly string[,] Terms = {
+            { "prevailing torque type hexagon thin nut", "tuerca hexagonal baja autofrenante" },
+            { "prevailing torque type hexagon nut with flange", "tuerca hexagonal autofrenante con brida" },
+            { "prevailing torque type hexagon nut", "tuerca hexagonal autofrenante" },
+            { "hexagon socket head cap screw", "tornillo de cabeza cilíndrica con hexágono interior" },
+            { "hexagon socket countersunk head screw", "tornillo de cabeza avellanada con hexágono interior" },
+            { "hexagon socket button head screw", "tornillo de cabeza abombada con hexágono interior" },
+            { "hexagon socket head shoulder screw", "tornillo de resalto con hexágono interior" },
+            { "hexagon socket set screw", "prisionero con hexágono interior" },
+            { "hexagon head bolt", "tornillo de cabeza hexagonal" }, { "hexagon head screw", "tornillo de cabeza hexagonal" },
+            { "hexagon flange bolt", "tornillo hexagonal con brida" }, { "hexagon flange nut", "tuerca hexagonal con brida" },
+            { "hexagon fit bolt", "tornillo hexagonal de ajuste" }, { "hexagon thin nut", "tuerca hexagonal baja" },
+            { "hexagon nut", "tuerca hexagonal" }, { "hexagon bolt", "tornillo hexagonal" }, { "hexagon screw", "tornillo hexagonal" },
+            { "square head bolt", "tornillo de cabeza cuadrada" }, { "square head screw", "tornillo de cabeza cuadrada" },
+            { "pan head screw", "tornillo de cabeza alomada" }, { "cheese head screw", "tornillo de cabeza cilíndrica" },
+            { "countersunk raised head screw", "tornillo de cabeza avellanada abombada" },
+            { "countersunk flat head screw", "tornillo de cabeza avellanada" }, { "countersunk head screw", "tornillo de cabeza avellanada" },
+            { "knurled thumb screw", "tornillo moleteado" }, { "tapping screw", "tornillo autorroscante" },
+            { "set screw", "prisionero" }, { "grub screw", "prisionero" }, { "eye bolt", "cáncamo" }, { "eyebolt", "cáncamo" },
+            { "stud bolt", "espárrago" }, { "stud", "espárrago" },
+            { "slotted round nut", "tuerca redonda ranurada" }, { "round nut", "tuerca redonda" }, { "wing nut", "tuerca mariposa" },
+            { "acorn nut", "tuerca ciega" }, { "nut", "tuerca" },
+            { "plain washer", "arandela plana" }, { "spring lock washer", "arandela elástica" }, { "spring washer", "arandela elástica" },
+            { "serrated lock washer", "arandela dentada" }, { "conical spring washer", "arandela elástica cónica" },
+            { "tab washer", "arandela de seguridad con lengüeta" }, { "washer", "arandela" },
+            { "grooved pin", "pasador estriado" }, { "spring pin", "pasador elástico" }, { "parallel pin", "pasador cilíndrico" },
+            { "taper pin", "pasador cónico" }, { "clevis pin", "bulón" }, { "split pin", "pasador de aletas" },
+            { "woodruff key", "chaveta woodruff" }, { "parallel key", "chaveta paralela" }, { "key", "chaveta" },
+            { "circlip for shaft", "anillo elástico para eje" }, { "circlip for bore", "anillo elástico para agujero" },
+            { "circlip", "anillo elástico" }, { "retaining ring", "anillo de retención" }, { "snap ring", "anillo de retención" },
+            { "o-ring", "junta tórica" }, { "o ring", "junta tórica" }, { "tubular rivet", "remache tubular" }, { "rivet", "remache" },
+            { "deep groove ball bearing", "rodamiento rígido de bolas" }, { "angular contact ball bearing", "rodamiento de bolas de contacto angular" },
+            { "thrust ball bearing", "rodamiento axial de bolas" }, { "tapered roller bearing", "rodamiento de rodillos cónicos" },
+            { "thrust cylindrical roller bearing", "rodamiento axial de rodillos cilíndricos" }, { "needle roller bearing", "rodamiento de agujas" },
+            { "radial ball bearing", "rodamiento radial de bolas" }, { "roller bearing", "rodamiento de rodillos" }, { "ball bearing", "rodamiento de bolas" },
+            { "spur gear", "engranaje recto" }, { "helical gear", "engranaje helicoidal" }, { "straight bevel gear", "engranaje cónico recto" },
+            { "rack", "cremallera" }, { "chain wheel", "rueda de cadena" },
+        };
+
+        static string ToSpanish(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return s;
+            var pairs = Enumerable.Range(0, Terms.GetLength(0)).Select(i => new { En = Terms[i, 0], Es = Terms[i, 1] }).OrderByDescending(x => x.En.Length);
+            foreach (var p in pairs)
+            {
+                var rx = new Regex(@"(?<![\w-])" + Regex.Escape(p.En) + @"(?![\w-])", RegexOptions.IgnoreCase);
+                if (rx.IsMatch(s)) { s = rx.Replace(s, p.Es, 1); break; }   // the noun phrase: one, the longest that matches
+            }
+            return s.Length > 0 ? char.ToUpper(s[0], CultureInfo.CurrentCulture) + s.Substring(1) : s;
         }
 
         static string Safe(string s) { foreach (var c in Path.GetInvalidFileNameChars()) s = s.Replace(c, '_'); return s.Trim(); }
@@ -389,7 +483,7 @@ namespace Jeannot
         class PartType
         {
             public Sqlite Db;
-            public string Standard, Prefix, Name, Title, Filename, DataTable;
+            public string Standard, Prefix, Name, Title, Filename, DataTable, TypeFolder;
             public bool Inch;
             public List<Grid> Grids;
             public List<Dictionary<string, string>> Data;
@@ -402,7 +496,8 @@ namespace Jeannot
                 if (std == null) { err = "no standard " + standard; return null; }
                 var hits = new List<Dictionary<string, string>>();
                 foreach (var c in SafeQuery(db, "select TypeID from \"" + std["CategoryID"] + "\" where enabled = 1"))
-                    hits.AddRange(SafeQuery(db, "select * from \"" + c["TypeID"] + "\" where enabled = 1 and (Name like ? or Title like ? or Filename like ?)", "%" + part + "%", "%" + part + "%", "%" + part + "%"));
+                    foreach (var h in SafeQuery(db, "select * from \"" + c["TypeID"] + "\" where enabled = 1 and (Name like ? or Title like ? or Filename like ?)", "%" + part + "%", "%" + part + "%", "%" + part + "%"))
+                    { h["__category"] = c["TypeID"]; hits.Add(h); }
                 var exact = hits.Where(h => string.Equals(h["Name"], part, StringComparison.OrdinalIgnoreCase) || string.Equals(h["Title"], part, StringComparison.OrdinalIgnoreCase)).ToList();
                 if (exact.Count == 1) hits = exact;
                 if (hits.Count == 0) { err = "no " + standard + " part matches '" + part + "' (action browse query=…)"; return null; }
@@ -410,6 +505,9 @@ namespace Jeannot
                 var r = hits[0];
                 var t = new PartType { Db = db, Standard = std["Name"], Prefix = std["TableNamePrefix"], Name = r["Name"], Title = r["Title"], Filename = r["Filename"],
                     Inch = string.Equals(std["DefaultUnits"], "INCH", StringComparison.OrdinalIgnoreCase) };
+                // the folder of the type, as the Toolbox browser shows it (Hex Bolts and Screws)
+                var tf = SafeQuery(db, "select Name from \"" + std["TypeID"] + "\" where ID = ? and CategoryID = ?", r.ContainsKey("ID") ? r["ID"] ?? "" : "", r["__category"]).FirstOrDefault();
+                t.TypeFolder = tf == null ? null : tf["Name"];
                 var units = r.ContainsKey("PartUnits") ? r["PartUnits"] : null;
                 if (!string.IsNullOrEmpty(units)) t.Inch = units.IndexOf("INCH", StringComparison.OrdinalIgnoreCase) >= 0;
                 var cfgTable = t.Table((r["ConfigurationTable"] ?? "").TrimStart('+'));
@@ -463,7 +561,7 @@ namespace Jeannot
                 return m.Success ? m.Groups[1].Value + " " + m.Groups[2].Value : null;
             }
 
-            public Evaluation Evaluate(string size, Dictionary<string, string> choices, bool lenient, out string err)
+            public Evaluation Evaluate(string size, Dictionary<string, string> choices, bool lenient, out string err, bool custom = false)
             {
                 err = null;
                 var g = SizeGrid;
@@ -479,13 +577,23 @@ namespace Jeannot
                     var pick = rows.Where(r => r.Values.Any(v => num.Contains((v ?? "").Trim()))).ToList();
                     if (pick.Count > 0) rows = pick;
                 }
-                var ev = new Evaluation { T = this, Main = rows[0], Choices = choices, Lenient = lenient };
+                var ev = new Evaluation { T = this, Main = rows[0], Choices = choices, Lenient = lenient, Custom = custom };
                 if (!lenient)
-                    foreach (var x in Grids.Where(x => ev.Shown(x) && x.Number != g.Number && x.Dimension != "SUPPRESSION"))
+                {
+                    foreach (var x in Grids.Where(x => ev.Shown(x) && x.Number != g.Number))
                     {
-                        var v = ev.Value(x);
+                        ev.Value(x);
                         if (ev.Error != null) { err = ev.Error; return null; }
                     }
+                    // every choice the size leaves open, at once, ready to copy (nothing is taken by default)
+                    if (ev.Missing.Count > 0)
+                    {
+                        err = "choose " + (ev.Missing.Count == 1 ? "this option" : "these options") + " for " + size + " (no default is taken):\n"
+                            + string.Join("\n", ev.Missing.Select(m => "  " + m.Key + ": " + m.Value))
+                            + "\ne.g. \"options\":{" + string.Join(", ", ev.Missing.Select(m => "\"" + m.Key + "\":\"" + (m.Value.StartsWith("no standard") ? "<number>" : m.Value.Split(new[] { ", " }, StringSplitOptions.None)[0]) + "\"")) + "}";
+                        return null;
+                    }
+                }
                 return ev;
             }
 
@@ -533,9 +641,10 @@ namespace Jeannot
             public PartType T;
             public Dictionary<string, string> Main;
             public Dictionary<string, string> Choices;
-            public bool Lenient;
+            public bool Lenient, Custom;
             public string Error;
-            public List<string> Defaulted = new List<string>();
+            public List<KeyValuePair<string, string>> Missing = new List<KeyValuePair<string, string>>();   // choice → its values
+            public List<string> NonStandard = new List<string>();                                          // custom:true values taken
             readonly Dictionary<int, string> memo = new Dictionary<int, string>();
             readonly HashSet<int> busy = new HashSet<int>();
 
@@ -605,19 +714,28 @@ namespace Jeannot
                         else if (chosen != null)
                         {
                             v = opts.FirstOrDefault(x => Same(x, chosen));
-                            if (v == null && Error == null) Error = g.Name + " " + chosen + " is not a choice for this size. Choices: " + string.Join(", ", opts);
+                            double num;
+                            if (v == null && Custom && double.TryParse(chosen, NumberStyles.Float, Inv, out num))
+                            {
+                                // custom:true: a value the standard does not list, taken and marked as non-standard
+                                v = chosen.Trim();
+                                NonStandard.Add(g.Name + " " + v + (opts.Count > 0 ? " (standard: " + string.Join(", ", opts) + ")" : ""));
+                            }
+                            else if (v == null && Error == null)
+                                Error = g.Name + " " + chosen + " is not a choice for this size. Choices: " + string.Join(", ", opts)
+                                    + (double.TryParse(chosen, NumberStyles.Float, Inv, out num) ? ". A non-standard value needs custom:true (it is then marked as such)." : "");
                         }
                         else if (opts.Count == 1) v = opts[0];
-                        else if (opts.Count > 1 && (Regex.IsMatch(g.Relation, "<grid", RegexOptions.IgnoreCase) || g.Dimension == "SUPPRESSION" || g.Dimension == ""))
-                        {
-                            // follows another choice, or does not drive a dimension: the first (smallest), reported
-                            v = opts[0];
-                            Defaulted.Add(g.Name + " = " + v + " (of " + string.Join(", ", opts) + ")");
-                        }
                         else if (opts.Count > 1)
                         {
-                            if (Error == null && !Lenient) Error = "choose " + g.Name + " (\"" + g.Name + "\": value): " + string.Join(", ", opts);
+                            // never a silent default: the agent (and the user) choose
+                            if (!Missing.Any(m => m.Key == g.Name)) Missing.Add(new KeyValuePair<string, string>(g.Name, string.Join(", ", opts)));
                             v = null;
+                        }
+                        else if (NonStandard.Count > 0 && g.Dimension != "" && g.Dimension != "SUPPRESSION")
+                        {
+                            // its values follow a non-standard choice: the table has none, so it must be given
+                            if (!Missing.Any(m => m.Key == g.Name)) Missing.Add(new KeyValuePair<string, string>(g.Name, "no standard value for the non-standard choice above: give a number"));
                         }
                     }
                     else v = chosen ?? PartType.Template(g.ValueList, Main, GridValue);

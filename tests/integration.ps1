@@ -205,9 +205,14 @@ if (-not $tbData) { "SKIP Toolbox data not found: $o" } else {
     $o = Tool "sw_toolbox" '{"action":"make","standard":"ISO","part":"4014","size":"M6","Length":25}'
     Check "a length the standard does not have is refused with the choices" ($LASTEXITCODE -ne 0 -and $o -match "Choices: 30, 35") $o
     $o = Tool "sw_toolbox" '{"action":"make","standard":"ISO","part":"4014","size":"M6","Length":30}'
-    Check "M6x30: copy of the master, box 34 x 11.547 x 10, thread length 18 by default" ($o -match "copied the master" -and $o -match "box 34 x 11.547 x 10" -and $o -match "Thread Length = 18" -and $o -match [regex]::Escape($ws)) $o
-    $o = Tool "sw_toolbox" '{"action":"make","standard":"ISO","part":"4014","size":"M8","Length":40}'
-    Check "M8x40 in the same file: box 45.3 x 15.011 x 13, 2 configurations" ($o -notmatch "copied" -and $o -match "box 45.3 x 15.011 x 13" -and $o -match "configurations: [^,\n]+, [^,\n]+$") $o
+    Check "choices left open are all asked for at once, none taken by default" ($LASTEXITCODE -ne 0 -and $o -match "no default is taken" -and $o -match "Thread Length: 18" -and $o -match "Thread Display: Cosmetic") $o
+    $o = Tool "sw_toolbox" '{"action":"make","standard":"ISO","part":"4014","size":"M6","Length":30,"options":{"Thread Length":18,"Thread Display":"Cosmetic"}}'
+    Check "M6x30: copy of the master, box 34 x 11.547 x 10, thread length 18" ($o -match "copied the master" -and $o -match "box 34 x 11.547 x 10" -and $o -match "Thread_nom@BodySke = 18" -and $o -match [regex]::Escape($ws)) $o
+    Check "the description follows the UI language (hexagon head bolt)" ($o -match "\((Hexagon head bolt|Tornillo de cabeza hexagonal) ISO 4014 - M6 x 30") $o
+    $o = Tool "sw_toolbox" '{"action":"make","standard":"ISO","part":"4014","size":"M6","Length":37,"custom":true,"options":{"Thread Length":18,"Thread Display":"Cosmetic"}}'
+    Check "custom:true: a non-standard length, its own configuration, marked" ($o -match "NON-STANDARD \(custom:true\): Length 37" -and $o -match "M6 x 37 .*(non-standard|fuera de norma)" -and $o -match "box 41 x") $o
+    $o = Tool "sw_toolbox" '{"action":"make","standard":"ISO","part":"4014","size":"M8","Length":40,"options":{"Thread Length":22,"Thread Display":"Cosmetic"}}'
+    Check "M8x40 in the same file: box 45.3 x 15.011 x 13, 3 configurations" ($o -notmatch "copied" -and $o -match "box 45.3 x 15.011 x 13" -and $o -match "configurations: [^,\n]+, [^,\n]+, [^,\n]+$") $o
     $o = Tool "sw_check" '{}'
     Check "the part has no problems" ($o -match "no problems") $o
     Tool "sw_file" '{"action":"close"}' | Out-Null
@@ -215,16 +220,18 @@ if (-not $tbData) { "SKIP Toolbox data not found: $o" } else {
     Check "bearing sizes filtered by bore and OD (1025 = 25 x 47 x 12)" ($o -match "1025: Bore 25, OD 47, Thickness 12") $o
     $o = Tool "sw_toolbox" '{"action":"sizes","standard":"ISO","part":"Radial Ball  ISO 15","options":{"Bore":25,"OD":47}}'
     Check "the same filter under options (as make takes choices)" ($o -match "1025: Bore 25, OD 47, Thickness 12") $o
-    $o = Tool "sw_toolbox" '{"action":"make","standard":"ISO","part":"Radial Ball  ISO 15","size":"1025","Display":"Detailed"}'
+    $o = Tool "sw_toolbox" '{"action":"make","standard":"ISO","part":"Radial Ball  ISO 15","size":"1025","Display":"Detailed","Cage":"Add cage"}'
     Check "bearing: conditions evaluated, detailed balls on, box 12 x 47 x 47" ($o -match "features on: BallDetailed" -and $o -match "off: BallsSimplified" -and $o -notmatch '\$IF\$' -and $o -match "box 12 x 47 x 47") $o
-    $o = Tool "sw_toolbox" '{"action":"make","standard":"ISO","part":"7089","size":"6"}'
+    $o = Tool "sw_check" "{}"
+    Check "the master's own under-defined sketch is reported apart, not as a problem" ($o -match "OK: no problems found" -and $o -match "not counted: .*Clipboard.* Toolbox master") $o
+    $o = Tool "sw_toolbox" '{"action":"make","standard":"ISO","part":"7089","size":"6","Property Class":"200 HV"}'
     Check "washer size 6 is the M6 one (12 x 1.6), not the one whose OD is 6" ($o -match "Washer ISO 7089 - 6" -and $o -match "box 1.6 x 12 x 12") $o
     Tool "sw_file" '{"action":"close","all":true}' | Out-Null
     # an assembly of bolt and nut: inserted by sw_toolbox, then a section without the bolt's hatch, a BOM and balloons
     Tool "sw_file" '{"action":"new","kind":"assembly","units":"mm"}' | Out-Null
     Tool "sw_file" '{"action":"save","path":"bolted.SLDASM"}' | Out-Null
-    $o = Tool "sw_toolbox" '{"action":"make","standard":"ISO","part":"4014","size":"M8","Length":40,"assembly":"bolted"}'
-    $o2 = Tool "sw_toolbox" '{"action":"make","standard":"ISO","part":"4032","size":"M8","assembly":"bolted"}'
+    $o = Tool "sw_toolbox" '{"action":"make","standard":"ISO","part":"4014","size":"M8","Length":40,"Thread Length":22,"Thread Display":"Cosmetic","assembly":"bolted"}'
+    $o2 = Tool "sw_toolbox" '{"action":"make","standard":"ISO","part":"4032","size":"M8","Finish":"Washer-face","Thread Display":"Cosmetic","assembly":"bolted"}'
     Check "bolt and nut inserted into the assembly with their configuration" ($o -match "inserted as" -and $o2 -match "inserted as") ($o + "`n" + $o2)
     Check "the first component (the base) is fixed, the next one floats" ($o -match "fixed \(first component" -and $o2 -match "floating") ($o + "`n" + $o2)
     Tool "sw_file" '{"action":"activate","path":"bolted.SLDASM"}' | Out-Null
@@ -245,7 +252,7 @@ if (-not $tbData) { "SKIP Toolbox data not found: $o" } else {
     $o = Tool "sw_drawing" '{"action":"nohatch","view":2,"components":["ISO 4014"]}'
     Check "section: the bolt unhatched, the nut still hatched" ($o -match "unhatched in .*Hexagon head bolt ISO 4014-1 \d+ face" -and $o -match "still hatched: Hexagon nut ISO 4032-1") $o
     $o = Tool "sw_drawing" '{"action":"bom","view":1}'
-    Check "BOM: 2 rows with the Toolbox descriptions" ($o -match "BOM with 2 row" -and $o -match "Hexagon head bolt ISO 4014 - M8 x 40" -and $o -match "Hexagon nut ISO 4032 - M8") $o
+    Check "BOM: 2 rows with the Toolbox descriptions" ($o -match "BOM with 2 row" -and $o -match "(Hexagon head bolt|Tornillo de cabeza hexagonal) ISO 4014 - M8 x 40" -and $o -match "(Hexagon nut|Tuerca hexagonal) ISO 4032 - M8") $o
     $o = Tool "sw_drawing" '{"action":"balloons","view":1}'
     Check "balloons: one per part" ($o -match "^2 balloon") $o
     Tool "sw_file" '{"action":"close","all":true}' | Out-Null

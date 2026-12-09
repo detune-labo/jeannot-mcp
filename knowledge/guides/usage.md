@@ -127,12 +127,21 @@ Reads the Toolbox database (`swbrowser.sldedb`, read-only) and the masters; the 
    configuration, the part is rebuilt and checked before saving; `ToolboxPartType` = 0 (a normal part), properties
    Descripción / Norma (+ `material=`). `assembly=<open assembly>` also inserts it with that configuration.
    - A value the table does not have is refused with the valid ones (`Length 25 is not a choice for this size. Choices: 30…`).
-   - A choice that only follows another one or drives no dimension (thread length, thread display, property class) takes
-     the first value and says so (`defaults taken: …`): give it by name to change it.
+     `custom:true` takes it anyway, as a **non-standard** size: its own configuration (name ending in "NS"), "(fuera de
+     norma)" / "(non-standard)" in the description, and `NON-STANDARD` in the answer. Choices whose table values follow
+     it (thread length) must then be given too.
+   - **No default is ever taken**: every choice the size leaves open (thread length, thread display, finish, property
+     class, cage…) is asked for at once, with its values and an `options` example to copy. Ask the user when the
+     drawing or the brief does not say.
+   - The description (`Descripción`) follows the SOLIDWORKS language: in Spanish, "Hexagon head bolt" becomes
+     "Tornillo de cabeza hexagonal" (the answer shows the English one too); `description=` sets it by hand.
+   - The master is taken from its exact folder (standard \ category \ type); a few types share a master kept elsewhere
+     and it is then found by name, which the answer says.
    - Choices that switch features (bearing `Display` Simplified/Detailed, `Cage`) suppress or unsuppress them in that
      configuration only (`features on: …; off: …`). Toolbox conditions (`$IF$…$ENDIF$`) are evaluated.
    - SOLIDWORKS opens one document per file name: if another `<type>.SLDPRT` is open from elsewhere, close it first.
-   - Bearing masters keep a "Clipboard" sketch that only holds counts: `sw_check` reports it under-defined; it comes
+   - Bearing masters keep a "Clipboard" sketch that only holds counts: `sw_check` lists it apart ("not counted … from the
+     Toolbox master"), not as a problem of the design; it comes
      from the master.
 
 ## 1e2. Assemblies: `sw_mate`

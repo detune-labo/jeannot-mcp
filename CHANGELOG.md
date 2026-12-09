@@ -1,6 +1,11 @@
 # Changelog
 
 ## 0.3.0 — unreleased
+- **`sw_toolbox` takes no default:** every choice a size leaves open is asked for at once, with an `options` example;
+  `custom:true` makes a non-standard size (own configuration, marked in the description and the answer); descriptions
+  in Spanish when SOLIDWORKS is (`description=` by hand); the master comes from its exact folder (standard, category,
+  type) with a search by name only as a fallback that says so; `sw_check` lists the master's own under-defined
+  sketches (bearings' "Clipboard") apart instead of as problems.
 - **Model orientation (Y up / Z up):** `sw_status` and `sw_measure` give the up axis and the direction each standard
   view looks along, and warn when the planes are not the Y-up ones; `sw_drawing annotations` names the standard view
   that would take the DimXpert annotations left out (with Z up they look along +Z: the top view, not the front one).

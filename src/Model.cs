@@ -686,6 +686,21 @@ namespace Jeannot
                 var s = (Feature)top.GetFirstSubFeature();
                 while (s != null) { generated.Add(s.Name); s = (Feature)s.GetNextSubFeature(); }
             }
+            // sketches a Toolbox master leaves under-defined (recorded by sw_toolbox when it copied the master): not the user's
+            var inherited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            string masterFile = null;
+            if (type == (int)swDocumentTypes_e.swDocPART)
+                try
+                {
+                    var fpm = doc.Extension.get_CustomPropertyManager("");
+                    string v, rv; bool wr;
+                    fpm.Get6(Toolbox.MasterProperty, false, out v, out rv, out wr, out wr);
+                    masterFile = string.IsNullOrEmpty(v) ? null : v;
+                    fpm.Get6(Toolbox.MasterSketchesProperty, false, out v, out rv, out wr, out wr);
+                    if (!string.IsNullOrEmpty(v)) foreach (var n in v.Split(';')) inherited.Add(n.Trim());
+                }
+                catch { }
+            var fromMaster = new List<string>();
             foreach (var f in Sw.Features(doc).Where(x => !generated.Contains(x.Name)))
             {
                 bool warn; int code = f.GetErrorCode2(out warn);
@@ -697,6 +712,7 @@ namespace Jeannot
                     if (sk == null) continue;
                     var st = (swConstrainedStatus_e)sk.GetConstrainedStatus();
                     if (st == swConstrainedStatus_e.swFullyConstrained) continue;
+                    if (st == swConstrainedStatus_e.swUnderConstrained && inherited.Contains(f.Name)) { fromMaster.Add(f.Name); continue; }
                     sb.Append(st == swConstrainedStatus_e.swUnderConstrained ? "under-defined sketch: " : "SKETCH " + st.ToString().Replace("sw", "") + ": ").Append(f.Name);
                     if (st == swConstrainedStatus_e.swOverConstrained)
                     {
@@ -787,6 +803,12 @@ namespace Jeannot
             string dxInfo = type == (int)swDocumentTypes_e.swDocPART ? CheckDimXpert(doc, sb) : null;
             int ww = doc.Extension.GetWhatsWrongCount();
             if (ww > 0 && sb.Length == 0) sb.Append("What's Wrong lists ").Append(ww).Append(" item(s)\n");
+            if (fromMaster.Count > 0)
+            {
+                string line = "not counted: under-defined sketch(es) " + string.Join(", ", fromMaster) + " come from the Toolbox master " + masterFile + " (not modelled here)";
+                if (sb.Length == 0) return Result.Text("OK: no problems found\n" + line + (dxInfo == null ? "" : "\n" + dxInfo));
+                sb.Append(line).Append('\n');
+            }
             return Result.Text(sb.Length == 0 ? "OK: no problems found" + (dxInfo == null ? "" : " (" + dxInfo + ")") : sb.ToString().TrimEnd() + (dxInfo == null ? "" : "\n" + dxInfo));
         }
 
