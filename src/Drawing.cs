@@ -391,8 +391,12 @@ namespace Jeannot
                             k++;
                             if (av.AnnotationCount == 0) continue;
                             var r = (double[])av.GetViewRotation();
+                            string std = Sw.ViewAlong(m, r[2], r[5], r[8]);
+                            bool shown = Views(dwg).Any(v => v.ReferencedDocument is ModelDoc2 && Direction(v) == Axis(r[2], r[5], r[8]));
                             sb.Append("  " + Path.GetFileName(m.GetPathName()) + " annotation view " + k + ": " + av.AnnotationCount + " annotation(s), looks along " + Axis(r[2], r[5], r[8])
-                                + ", rotation " + string.Join(" ", r.Take(9).Select(F)) + "\n");
+                                + ", rotation " + string.Join(" ", r.Take(9).Select(F))
+                                + (std == null ? "" : " -> the '" + std + "' standard view of this model looks that way" + (shown ? " (a view on this sheet does)" : ": add one (views:[{view:'" + std + "'}]) or a section along it, and import again"))
+                                + "\n");
                         }
                     }
                     foreach (var v in Views(dwg)) sb.Append("  drawing view '" + v.Name + "' looks along " + Direction(v) + ", rotation " + string.Join(" ", Rot(v).Select(F)) + "\n");

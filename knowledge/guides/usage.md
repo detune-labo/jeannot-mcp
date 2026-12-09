@@ -154,6 +154,11 @@ Place components with mates, by geometry, never where they happened to land.
    the tap-drill size, so it overlaps the bolt along the thread) are listed apart as expected fastener interferences.
 
 ## 1f. Drawings: `sw_drawing`
+**Orientation first:** `sw_status` (and `sw_measure`) say whether the model is Y up or Z up and where each standard
+view looks (e.g. Z up: front +X, top +Z, right +Y). A drawing's "front" view shows the model along the front plane's
+normal, and DimXpert annotations come only into the view that looks as their annotation view does: when
+`action=annotations` leaves some out, it names the standard view that would take them.
+
 Works on the target drawing. Sheet points are mm from the sheet's lower left corner; a view is placed by the centre of
 its outline; model points are mm in the model's coordinates (mapped through the view). Views are named by the names
 `list` reports, or by their number in it. Every placing action warns when views overlap or leave the sheet.

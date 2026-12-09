@@ -47,6 +47,11 @@ namespace Jeannot
                 sb.Append("* = target of the tools (sw_file new / open / activate change it)\n");
             }
             if (active != null) { double m; sb.Append("units: ").Append(Sw.DocUnit(active, out m)).Append('\n'); }
+            if (active != null && active.GetType() != (int)swDocumentTypes_e.swDocDRAWING)
+            {
+                string or = null; try { or = Sw.Orientation(active); } catch { }
+                if (or != null) sb.Append(or).Append('\n');
+            }
             sb.Append("workspace: ").Append(Config.Workspace).Append(Config.ReadOnly.Length > 0 ? " | read-only: " + string.Join("; ", Config.ReadOnly) : "").Append('\n');
                         sb.Append(Docs.StatusLine()).Append('\n');
             sb.Append("config: ").Append(Config.Source).Append(Config.Problem == null ? "" : " | " + Config.Problem);
@@ -860,6 +865,7 @@ namespace Jeannot
                 sb.Append("box ").Append(N(b[0])).Append(" × ").Append(N(b[1])).Append(" × ").Append(N(b[2])).Append(" mm");
                 if (u != "mm") sb.Append(" = ").Append(N(b[0] / 1000 / um)).Append(" × ").Append(N(b[1] / 1000 / um)).Append(" × ").Append(N(b[2] / 1000 / um)).Append(' ').Append(u);
                 sb.Append("  (X ").Append(N(b[3])).Append("..").Append(N(b[6])).Append(" Y ").Append(N(b[4])).Append("..").Append(N(b[7])).Append(" Z ").Append(N(b[5])).Append("..").Append(N(b[8])).Append(")\n");
+                { string or = null; try { or = Sw.Orientation(doc); } catch { } if (or != null) sb.Append(or).Append('\n'); }
             }
             if (type == (int)swDocumentTypes_e.swDocPART)
             {

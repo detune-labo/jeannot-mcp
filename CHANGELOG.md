@@ -1,6 +1,9 @@
 # Changelog
 
 ## 0.3.0 — unreleased
+- **Model orientation (Y up / Z up):** `sw_status` and `sw_measure` give the up axis and the direction each standard
+  view looks along, and warn when the planes are not the Y-up ones; `sw_drawing annotations` names the standard view
+  that would take the DimXpert annotations left out (with Z up they look along +Z: the top view, not the front one).
 - **`sw_mate`, assembly mates by geometry (found in the start-up tests, 9/12):** insert a component (the first one is
   the fixed base part, every later one floats, also through `sw_toolbox assembly=`), add coincident, concentric,
   parallel, perpendicular, tangent, distance and angle mates between faces/edges selected by shape or base planes of

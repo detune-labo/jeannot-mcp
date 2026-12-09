@@ -267,6 +267,7 @@ $o = Tool "sw_drawing" '{"action":"section","from":"1","line":"vertical","label"
 Check "section A-A through the axis, centred at 120,170, hatched" ($o -match "section A-A" -and $o -match "centre 120, 170" -and $o -match "[1-9]\d* hatched") $o
 $o = Tool "sw_drawing" '{"action":"annotations"}'
 Check "DimXpert import reports how many of the model's annotations came in, and why not the rest" ($o -match "DimXpert: \d+ of 8 model annotations" -and ($o -match "DimXpert: 8 of 8" -or $o -match "looks along")) $o
+Check "when some stay out, it names the standard view that would take them" ($o -match "DimXpert: 8 of 8" -or $o -match "the '(front|top|right|back|bottom|left)' standard view of this model looks that way") $o
 $o = Tool "sw_drawing" '{"action":"annotations","source":"model"}'
 Check "model dimensions inserted" ($o -match "Vista[^:]*: [1-9]\d* annotation\(s\) added") $o
 $o = Tool "sw_drawing" '{"action":"arrange","view":1}'
@@ -298,6 +299,8 @@ Clear-Ws
 
 Section "over-defined sketch"
 Tool "sw_file" '{"action":"new","kind":"part","units":"mm"}' | Out-Null
+$o = Tool "sw_status" "{}"
+Check "sw_status gives the model's orientation (up axis, where the standard views look)" ($o -match "orientation: [YZ] up \| standard views look along: front [+-][XYZ], top [+-][XYZ], right [+-][XYZ]") $o
 $o = Tool "sw_sketch" '{"entities":[{"id":"l","line":[0,0,50,0]},{"id":"m","line":[0,10,50,10]}],"relations":[["horizontal","l"],["horizontal","m"],["perpendicular","l","m"]]}'
 Check "sw_sketch reports it and names the relation that broke it" ($o -match "OverConstrained" -and $o -match "over-defined by: relation sgPERPENDICULAR on l,m") $o
 $o = Tool "sw_check" "{}"

@@ -82,6 +82,58 @@ namespace Jeannot
             return Features(doc).FirstOrDefault(f => f.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
         }
 
+        // ------------------------------------------------------------------ orientation
+        /// The direction each standard view looks along in this model: the normal of its base plane (front, top, right)
+        /// or the opposite one (back, bottom, left). Templates differ: with "Z up" the front view may look along +X.
+        public static Dictionary<string, double[]> StandardViews(ModelDoc2 doc)
+        {
+            var r = new Dictionary<string, double[]>();
+            var names = new[] { "front", "top", "right" };
+            var opposite = new[] { "back", "bottom", "left" };
+            for (int i = 0; i < 3; i++)
+            {
+                var f = Plane(doc, i);
+                var rp = f == null ? null : f.GetSpecificFeature2() as RefPlane;
+                if (rp == null) return null;
+                var t = (double[])rp.Transform.ArrayData;
+                r[names[i]] = new[] { t[6], t[7], t[8] };
+                r[opposite[i]] = new[] { -t[6], -t[7], -t[8] };
+            }
+            return r;
+        }
+
+        /// "+X", "-Z"… or the vector.
+        public static string AxisName(double x, double y, double z)
+        {
+            var c = new[] { x, y, z }; var n = new[] { "X", "Y", "Z" };
+            for (int i = 0; i < 3; i++) if (Math.Abs(Math.Abs(c[i]) - 1) < 1e-6) return (c[i] > 0 ? "+" : "-") + n[i];
+            return "(" + string.Join(", ", c.Select(v => Math.Round(v, 4).ToString(CultureInfo.InvariantCulture))) + ")";
+        }
+
+        /// The standard view that looks along a direction, or null.
+        public static string ViewAlong(ModelDoc2 doc, double x, double y, double z)
+        {
+            var sv = StandardViews(doc);
+            if (sv == null) return null;
+            foreach (var kv in sv)
+                if (kv.Value[0] * x + kv.Value[1] * y + kv.Value[2] * z > 1 - 1e-6) return kv.Key;
+            return null;
+        }
+
+        /// One line for parts and assemblies: the up axis of the views and where the standard views look.
+        public static string Orientation(ModelDoc2 doc)
+        {
+            var sv = StandardViews(doc);
+            if (sv == null) return null;
+            string up = null;
+            try { var mv = doc.ActiveView as ModelView; if (mv != null) up = mv.UpAxisFlyout == 1 ? "Z up" : "Y up"; } catch { }
+            Func<string, string> a = k => AxisName(sv[k][0], sv[k][1], sv[k][2]);
+            bool classic = a("front") == "+Z" && a("top") == "+Y" && a("right") == "+X";
+            return "orientation: " + (up ?? "?") + " | standard views look along: front " + a("front") + ", top " + a("top") + ", right " + a("right")
+                + (classic ? "" : " (not the Y-up planes front +Z / top +Y / right +X: a drawing's front view shows this model along " + a("front")
+                   + "; DimXpert annotations go only into the view that looks as they do)");
+        }
+
         /// Base plane by position: 0 = Front, 1 = Top, 2 = Right (whatever the UI language).
         public static Feature Plane(ModelDoc2 doc, int i)
         {
