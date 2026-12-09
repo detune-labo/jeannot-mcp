@@ -195,6 +195,9 @@ its outline; model points are mm in the model's coordinates (mapped through the 
      views and the drawing views: if a section got none, place it on the other side (or `flip:true`). Otherwise use
      `source=model` and put datums and frames on the drawing (below). Tolerances stay in the model either way.
    - Imported annotations only appear after the views are drawn again: the tool redraws before counting.
+   - `section replace=1 label=A`: the view becomes a section looking the same way, in its place (the cutting line goes in
+     a view at right angles, an existing one or one projected beside it); the view is deleted and the annotations are
+     imported into the section (`annotations:false` to skip). Suggested when a view has several hidden dimensions.
    - **Never dimension what a view does not show (IRAM):** `annotations`, `edit` and `sw_check` flag dimensions on a
      face the view hides (`HIDDEN in 'view': Ø44.52`, `[on a hidden face]`): dimension those in a section that cuts them
      (or make one) and delete them from the view. Judged: cylinders seen from the side (by their silhouettes) and faces

@@ -315,8 +315,10 @@ $o = Tool "sw_drawing" '{"action":"black"}'
 Check "annotations in black" ($o -match "\d+ annotation\(s\) set to black") $o
 $o = Tool "sw_drawing" '{"action":"list"}'
 Check "list: two views, nothing overlapping" ($o -match "1\. '" -and $o -match "2\. '" -and $o -notmatch "overlap|off the sheet") $o
+$o = Tool "sw_drawing" '{"action":"section","replace":1,"label":"B"}'
+Check "a view replaced by a section looking the same way, in its place" ($o -match "replaced '.+' by 'Vista de secci.n B-B' \(looks along \+X\)" -and $o -notmatch "NOT deleted") $o
 $o = Tool "sw_drawing" '{"action":"sheet"}'
-Check "sheet list with its views" ($o -match "1 sheet\(s\)" -and $o -match "\[current\]: 2 view\(s\)") $o
+Check "sheet list with its views" ($o -match "1 sheet\(s\)" -and $o -match "\[current\]: \d view\(s\)") $o
 $o = Tool "sw_drawing" '{"action":"sheet","do":"clear"}'
 Check "clearing a sheet without confirm only says what would go" ($o -match "would clear sheet" -and $o -match "Nothing done") $o
 $o = Tool "sw_drawing" '{"action":"sheet","do":"delete","confirm":true}'

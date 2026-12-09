@@ -275,6 +275,7 @@ namespace Jeannot
         // ------------------------------------------------------------------ section and hatching
         static Result Section(ModelDoc2 doc, DrawingDoc dwg, Dictionary<string, object> a)
         {
+            if (a.ContainsKey("replace")) return ReplaceBySection(doc, dwg, a);
             string err;
             var parent = FindView(dwg, a, "from", out err);
             if (parent == null) return Result.Fail(err);
@@ -908,6 +909,83 @@ namespace Jeannot
             return Result.Text(sb.ToString() + Dangling(dwg));
         }
 
+        /// A view whose dimensions stand on hidden faces becomes a section looking the same way, in its place (IRAM: what
+        /// is inside is shown cut). The cutting line goes in a view at right angles (an existing one, or a projected one made
+        /// beside it), the section is checked to look along the replaced view's direction, the old view is deleted and the
+        /// model annotations are imported into the section.
+        static Result ReplaceBySection(ModelDoc2 doc, DrawingDoc dwg, Dictionary<string, object> a)
+        {
+            string err;
+            var target = FindView(dwg, a, "replace", out err);
+            if (target == null) return Result.Fail(err);
+            var tt = (double[])((MathTransform)target.ModelToViewTransform).ArrayData;
+            var dir = new[] { tt[2], tt[5], tt[8] };
+            Func<View, double[]> ax = v => { var t = (double[])((MathTransform)v.ModelToViewTransform).ArrayData; return new[] { t[0], t[3], t[6], t[1], t[4], t[7] }; };
+            Func<double[], int, double> dotX = (q, k) => Math.Abs(q[k] * dir[0] + q[k + 1] * dir[1] + q[k + 2] * dir[2]);
+            var sb = new StringBuilder();
+            // a parent at right angles: one of its sheet axes is the replaced view's direction
+            View parent = Views(dwg).FirstOrDefault(v => v.Name != target.Name && v.Type != (int)swDrawingViewTypes_e.swDrawingSectionView
+                && (dotX(ax(v), 0) > 0.999 || dotX(ax(v), 3) > 0.999));
+            if (parent == null)
+            {
+                var c = Centre(target); var ol = Outline(target);
+                double side = ol[2] - ol[0] + 30;
+                var at = c[0] - side > 30 ? new[] { c[0] - side, c[1] } : new[] { c[0] + side, c[1] };
+                doc.ClearSelection2(true);
+                doc.Extension.SelectByID2(target.Name, "DRAWINGVIEW", 0, 0, 0, false, 0, null, 0);
+                parent = dwg.CreateUnfoldedViewAt3(at[0] / 1000, at[1] / 1000, 0, false);
+                doc.ClearSelection2(true);
+                if (parent == null) return Result.Fail("could not project a view at right angles to " + target.Name + " for the cutting line");
+                HiddenLines(parent, true);
+                doc.EditRebuild3();
+                MoveTo(parent, at[0], at[1]);
+                sb.Append("made " + Describe(parent) + " for the cutting line\n");
+            }
+            bool vertical = dotX(ax(parent), 0) > 0.999;
+            var tc = Centre(target);
+            string targetName = target.Name;
+            var args = new Dictionary<string, object>(a);
+            args.Remove("replace");
+            args["from"] = parent.Name;
+            args["line"] = vertical ? "vertical" : "horizontal";
+            args["at"] = new object[] { tc[0], tc[1] };
+            var before = new HashSet<string>(Views(dwg).Select(v => v.Name));
+            var r = Section(doc, dwg, args);
+            if (r.IsError) return r;
+            var sec = Views(dwg).FirstOrDefault(v => !before.Contains(v.Name));
+            if (sec == null) return Result.Fail("section not found after creating it");
+            var st = (double[])((MathTransform)sec.ModelToViewTransform).ArrayData;
+            if (st[2] * dir[0] + st[5] * dir[1] + st[8] * dir[2] < 0)
+            {
+                // looks the other way: make it again with the direction flipped
+                doc.ClearSelection2(true);
+                doc.Extension.SelectByID2(sec.Name, "DRAWINGVIEW", 0, 0, 0, false, 0, null, 0);
+                doc.Extension.DeleteSelection2((int)swDeleteSelectionOptions_e.swDelete_Absorbed);
+                args["flip"] = !Bool(a, "flip", false);
+                before = new HashSet<string>(Views(dwg).Select(v => v.Name));
+                r = Section(doc, dwg, args);
+                if (r.IsError) return r;
+                sec = Views(dwg).FirstOrDefault(v => !before.Contains(v.Name));
+                if (sec == null) return Result.Fail("flipped section not found");
+            }
+            // the overlap with the view being replaced is momentary: leave it out
+            sb.Append(string.Join("\n", string.Join("\n", r.Texts).Split('\n').Where(l => !(l.StartsWith("WARNING") && l.Contains("'" + targetName + "'")))) + "\n");
+            // the replaced view goes (its annotations with it), the section takes its place
+            doc.ClearSelection2(true);
+            doc.Extension.SelectByID2(targetName, "DRAWINGVIEW", 0, 0, 0, false, 0, null, 0);
+            bool gone = doc.Extension.DeleteSelection2((int)swDeleteSelectionOptions_e.swDelete_Absorbed);
+            doc.ClearSelection2(true);
+            doc.EditRebuild3();
+            MoveTo(sec, tc[0], tc[1]);
+            sb.Append(gone ? "replaced '" + targetName + "' by '" + sec.Name + "' (looks along " + Direction(sec) + ")\n" : "WARNING '" + targetName + "' NOT deleted\n");
+            if (Bool(a, "annotations", true))
+            {
+                var ar = Annotations(doc, dwg, new Dictionary<string, object> { { "view", sec.Name } });
+                sb.Append(string.Join("\n", ar.Texts));
+            }
+            return Result.Text(sb.ToString().TrimEnd() + "\n" + Overlaps(dwg));
+        }
+
         /// Sheets: list them; delete one or clear it (its views and its own notes, the sheet format stays). Without
         /// confirm:true it only says what would go, so nothing is lost by a wrong name.
         static Result SheetOp(ModelDoc2 doc, DrawingDoc dwg, Dictionary<string, object> a)
@@ -979,7 +1057,21 @@ namespace Jeannot
             unchecked_ = 0;
             var res = new Dictionary<string, string>();
             if (v.Type == (int)swDrawingViewTypes_e.swDrawingSectionView) return res;   // a section shows what it cuts
-            Func<Face2, string> fk = f => { var bx = (double[])f.GetBox(); return Math.Round(f.GetArea() * 1e8) + ":" + string.Join(",", bx.Select(q => Math.Round(q * 1e4))); };
+            // a cylinder is often two half faces: judge it by its axis and radius, other faces by area and box
+            Func<Face2, string> fk = f =>
+            {
+                var srf = f.GetSurface() as Surface;
+                if (srf != null && srf.IsCylinder())
+                {
+                    var c = (double[])srf.CylinderParams;
+                    double ax = c[3], ay = c[4], az = c[5];
+                    if (ax < -1e-9 || (Math.Abs(ax) < 1e-9 && (ay < -1e-9 || (Math.Abs(ay) < 1e-9 && az < 0)))) { ax = -ax; ay = -ay; az = -az; }
+                    double d = c[0] * ax + c[1] * ay + c[2] * az;   // the axis point nearest the origin
+                    return "C" + string.Join(",", new[] { ax, ay, az, c[0] - d * ax, c[1] - d * ay, c[2] - d * az, c[6] }.Select(q => Math.Round(q * 1e4)));
+                }
+                var bx = (double[])f.GetBox();
+                return Math.Round(f.GetArea() * 1e8) + ":" + string.Join(",", bx.Select(q => Math.Round(q * 1e4)));
+            };
             var dc = v.RootDrawingComponent;
             var comp = dc == null ? null : dc.Component;
             var t = (double[])((MathTransform)v.ModelToViewTransform).ArrayData;
@@ -987,6 +1079,7 @@ namespace Jeannot
             var faces = new HashSet<string>(((object[])v.GetVisibleEntities2(comp, (int)swViewEntityType_e.swViewEntityType_Face) ?? new object[0]).OfType<Face2>().Select(fk));
             var sil = new HashSet<string>(((object[])v.GetVisibleEntities2(comp, (int)swViewEntityType_e.swViewEntityType_SilhouetteEdge) ?? new object[0])
                 .OfType<SilhouetteEdge>().Select(x => x.GetFace()).Where(f => f != null).Select(fk));
+
             foreach (Annotation an in (object[])v.GetAnnotations() ?? new object[0])
             {
                 if (an == null || an.GetType() != (int)swAnnotationType_e.swDisplayDimension) continue;
@@ -1019,19 +1112,32 @@ namespace Jeannot
         /// The warning lines for dimensions on hidden faces in these views, with the fix IRAM asks for.
         internal static string HiddenDimsReport(DrawingDoc dwg, IEnumerable<View> views)
         {
+            // the views' silhouettes are complete only after a full rebuild (right after an import some are missing)
+            var md = (ModelDoc2)dwg;
+            md.ForceRebuild3(false);
+            Redraw(md);
             var sb = new StringBuilder();
             var sections = Views(dwg).Where(x => x.Type == (int)swDrawingViewTypes_e.swDrawingSectionView).Select(x => "'" + x.Name + "'").ToList();
             foreach (var v in views)
             {
                 int unk;
                 var h = HiddenDims(v, out unk);
+                // SOLIDWORKS completes a view's silhouettes a moment after an import: ask again before reporting
+                for (int k = 0; k < 3 && h.Count > 0; k++)
+                {
+                    System.Threading.Thread.Sleep(1000);
+                    var h2 = HiddenDims(v, out unk);
+                    if (h2.Count == h.Count) break;
+                    h = h2;
+                }
                 if (h.Count == 0) continue;
                 var names = new List<string>();
                 foreach (Annotation an in (object[])v.GetAnnotations() ?? new object[0])
                     if (an != null && h.ContainsKey(an.GetName())) names.Add(DimLabel((DisplayDimension)an.GetSpecificAnnotation()));
                 sb.Append("HIDDEN in '" + v.Name + "' (IRAM: never dimension what the view does not show): " + string.Join(", ", names) + "\n"
-                    + "  dimension them in a section that cuts them" + (sections.Count > 0 ? " (" + string.Join(", ", sections) + ", or a new one)" : ": action=section from='" + v.Name + "' through the axis")
-                    + ", then delete them here (action=edit do=delete)\n");
+                    + (names.Count >= 2
+                        ? "  several hidden: show this view cut instead: action=section replace='" + v.Name + "' (a section looking the same way, in its place, with the annotations)\n"
+                        : "  dimension it in a section that cuts it" + (sections.Count > 0 ? " (" + string.Join(", ", sections) + ")" : "") + ", then delete it here (action=edit do=delete)\n"));
             }
             return sb.ToString();
         }
