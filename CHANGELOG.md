@@ -1,6 +1,10 @@
 # Changelog
 
 ## 0.3.0 — unreleased
+- **Clearer sketch and drawing messages:** an over-defined sketch names the relation or dimension that broke it
+  (`over-defined by: …`) and lists the ones `in conflict`; dimensions are reported with the sketch's final name;
+  a coincident relation between points that already coincide gives a note instead of a warning; `nohatch` lists the
+  view's components when none matches; `bom` strips `<FONT>` tags from the descriptions.
 - **Parameters sent as text (found in the start-up tests, 9/12):** MCP clients send a parameter missing from a tool's
   schema, and sometimes a typed one, as text. Every call now turns such values back into numbers, booleans and JSON by
   the schema type (text parameters are left alone), and reports parameters the tool does not read instead of ignoring

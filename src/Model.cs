@@ -252,6 +252,8 @@ namespace Jeannot
                 bool addToDb = sm.AddToDB;
                 sm.AddToDB = true;
                 var ents = new Dictionary<string, Ent>(StringComparer.OrdinalIgnoreCase);
+                var dimsMade = new List<Dimension>();
+                string breaker = null;   // the first relation or dimension after which the sketch was over-defined
                 try
                 {
                     // Entities (sketch coordinates)
@@ -342,15 +344,22 @@ namespace Jeannot
                             for (int i = 1; i < r.Length; i++)
                                 if (!SelectRef(doc, ents, (string)r[i])) return Abort(doc, sketchFeat, created, Fmt(sb, "Cannot select '" + r[i] + "' for " + r[0]));
                             string rel = Rel((string)r[0]);
+                            string on = string.Join(",", r.Skip(1).Cast<string>());
                             // Horizontal / vertical between points (center to origin...) is the POINTS form of the relation.
                             bool allPoints = r.Length > 2;
                             for (int i = 1; i < r.Length; i++) allPoints &= (string)r[i] == "origin" || RefObj(ents, (string)r[i]) is SketchPoint;
                             if (allPoints && (rel == "sgHORIZONTAL2D" || rel == "sgVERTICAL2D")) rel = rel.Replace("2D", "POINTS2D");
                             int relsBefore = RelCount(sketch);
                             doc.SketchAddConstraints(rel);
-                            // SketchAddConstraints says nothing when it refuses (wrong entities, already implied): tell the caller.
+                            // SketchAddConstraints says nothing when it refuses: tell the caller why, when it can be known.
                             if (rel != "sgMERGEPOINTS" && RelCount(sketch) <= relsBefore)
-                                sb.Append("warning: relation ").Append(rel).Append(" on ").Append(string.Join(",", r.Skip(1).Cast<string>())).Append(" was not added (wrong entities, or already implied)\n");
+                            {
+                                if (rel == "sgCOINCIDENT" && allPoints && SamePoint(app, sketch, ents, r.Skip(1).Cast<string>().ToArray()))
+                                    sb.Append("note: ").Append(on).Append(" are already coincident (same point): relation not needed\n");
+                                else
+                                    sb.Append("warning: relation ").Append(rel).Append(" on ").Append(on).Append(" was not added: SOLIDWORKS refused it (already implied by other relations, or not valid for these entities)\n");
+                            }
+                            else Breaks(sketch, ref breaker, "relation " + rel + " on " + on);
                         }
                     // Dimensions: {"of":["l1"],"value":50,"name":"W","at":[x,y],"dir":"h|v"}
                     if (a.TryGetValue("dims", out o))
@@ -375,7 +384,8 @@ namespace Jeannot
                                 dim.SetSystemValue3(val, (int)swSetValueInConfiguration_e.swSetValue_InThisConfiguration, null);
                             }
                             if (d.ContainsKey("name")) dim.Name = (string)d["name"];
-                            sb.Append("dim ").Append(dim.FullName).Append(" = ").Append(N(dim.SystemValue / (dim.GetType() == (int)swDimensionParamType_e.swDimensionParamTypeDoubleAngular ? Math.PI / 180 : unitM))).Append('\n');
+                            dimsMade.Add(dim);   // reported after the sketch gets its name: FullName carries it
+                            Breaks(sketch, ref breaker, "dimension on " + string.Join(",", refs));
                         }
                     }
                 }
@@ -386,10 +396,13 @@ namespace Jeannot
                 var status = (swConstrainedStatus_e)sketch.GetConstrainedStatus();
                 if (a.TryGetValue("name", out o)) sketchFeat.Name = (string)o;
                 sb.Insert(0, sketchFeat.Name + ": " + status.ToString().Replace("sw", "") + ", " + ents.Count + " entities | " + Axes(app, sketch) + "\n");
+                foreach (var dim in dimsMade)
+                    sb.Append("dim ").Append(dim.FullName).Append(" = ").Append(N(dim.SystemValue / (dim.GetType() == (int)swDimensionParamType_e.swDimensionParamTypeDoubleAngular ? Math.PI / 180 : unitM))).Append('\n');
                 if (status == swConstrainedStatus_e.swOverConstrained || status == swConstrainedStatus_e.swNoSolution)
                 {
+                    if (breaker != null) sb.Append("over-defined by: ").Append(breaker).Append(" (the sketch was not over-defined before it: remove or change this one)\n");
                     var rels = (object[])sketch.RelationManager.GetRelations((int)swSketchRelationFilterType_e.swOverDefining);
-                    if (rels != null) sb.Append("over-defining: ").Append(string.Join(", ", rels.Cast<SketchRelation>().Select(r => ((swConstraintType_e)r.GetRelationType()).ToString()))).Append('\n');
+                    if (rels != null) sb.Append("in conflict: ").Append(string.Join(", ", rels.Cast<SketchRelation>().Select(r => ((swConstraintType_e)r.GetRelationType()).ToString()))).Append('\n');
                 }
                 if (close) { sm.InsertSketch(true); sb.Append("closed: ").Append(sketchFeat.Name); }
                 else sb.Append("still editing ").Append(sketchFeat.Name);
@@ -424,6 +437,37 @@ namespace Jeannot
             doc.ClearSelection2(true);
             bool deleted = sketchFeat.Select2(false, 0) && doc.Extension.DeleteSelection2((int)swDeleteSelectionOptions_e.swDelete_Absorbed);
             return Result.Fail(msg + (deleted ? " | the new sketch " + name + " was deleted: fix and retry" : " | could not delete the partial sketch " + name));
+        }
+
+        /// Remembers what was just added if it is what made the sketch over-defined (the solver status is live while editing).
+        static void Breaks(Sketch sk, ref string breaker, string what)
+        {
+            if (breaker != null) return;
+            var st = (swConstrainedStatus_e)sk.GetConstrainedStatus();
+            if (st == swConstrainedStatus_e.swOverConstrained || st == swConstrainedStatus_e.swNoSolution) breaker = what;
+        }
+
+        /// True when the point references are already one point (e.g. a line's end and the next line's start).
+        static bool SamePoint(SldWorks app, Sketch sk, Dictionary<string, Ent> ents, string[] refs)
+        {
+            var pts = new List<double[]>();
+            foreach (var r in refs)
+            {
+                if (r == "origin")
+                {
+                    var mu = (MathUtility)app.GetMathUtility();
+                    var p = (MathPoint)((MathPoint)mu.CreatePoint(new[] { 0.0, 0, 0 })).MultiplyTransform((MathTransform)sk.ModelToSketchTransform);
+                    var d = (double[])p.ArrayData;
+                    pts.Add(new[] { d[0], d[1] });
+                }
+                else
+                {
+                    var sp = RefObj(ents, r) as SketchPoint;
+                    if (sp == null) return false;
+                    pts.Add(new[] { sp.X, sp.Y });
+                }
+            }
+            return pts.All(p => Math.Abs(p[0] - pts[0][0]) < 1e-9 && Math.Abs(p[1] - pts[0][1]) < 1e-9);
         }
 
         static int RelCount(Sketch sk)

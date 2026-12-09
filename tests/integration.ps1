@@ -237,9 +237,16 @@ Remove-Item $ws -Recurse -Force -ErrorAction SilentlyContinue
 "== over-defined sketch"
 Tool "sw_file" '{"action":"new","kind":"part","units":"mm"}' | Out-Null
 $o = Tool "sw_sketch" '{"entities":[{"id":"l","line":[0,0,50,0]},{"id":"m","line":[0,10,50,10]}],"relations":[["horizontal","l"],["horizontal","m"],["perpendicular","l","m"]]}'
-Check "sw_sketch reports it" ($o -match "OverConstrained" -and $o -match "over-defining") $o
+Check "sw_sketch reports it and names the relation that broke it" ($o -match "OverConstrained" -and $o -match "over-defined by: relation sgPERPENDICULAR on l,m") $o
 $o = Tool "sw_check" "{}"
 Check "sw_check reports it" ($o -match "SKETCH OverConstrained") $o
+Tool "sw_file" '{"action":"close"}' | Out-Null
+
+"== sketch messages"
+Tool "sw_file" '{"action":"new","kind":"part","units":"mm"}' | Out-Null
+$o = Tool "sw_sketch" '{"entities":[{"id":"a","line":[0,0,0,60]},{"id":"b","line":[0,60,100,60]}],"relations":[["coincident","a.start","origin"],["coincident","a.end","b.start"],["vertical","a"],["horizontal","b"]],"dims":[{"of":["b"],"value":100,"name":"Width"},{"of":["a"],"value":60,"name":"Height"}],"name":"L profile"}'
+Check "dimensions reported with the sketch's final name" ($o -match "dim Width@L profile@" -and $o -notmatch "@Croquis\d|@Sketch\d") $o
+Check "a coincidence that already holds is a note, not a warning" ($o -match "note: a.end,b.start are already coincident" -and $o -notmatch "warning: relation sgCOINCIDENT") $o
 Tool "sw_file" '{"action":"close"}' | Out-Null
 
 "== modal dialog guard"

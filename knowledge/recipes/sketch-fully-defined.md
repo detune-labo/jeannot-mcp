@@ -9,7 +9,7 @@ Status: verified on SOLIDWORKS 2026 (34.0.0)
  "dims":[{"of":["r.0"],"value":80,"name":"Length"},{"of":["r.1"],"value":50,"name":"Width"},{"of":["h"],"value":20,"name":"Bore"}],
  "name":"Profile"}
 ```
-Reports `FullyConstrained | UnderConstrained | OverConstrained (+ the over-defining relations)`. Refs: `id`, `id.start|end|center`,
+Reports `FullyConstrained | UnderConstrained | OverConstrained (+ "over-defined by": the relation or dimension that broke it, and the relations in conflict)`. Refs: `id`, `id.start|end|center`,
 `id.N` (side N of a rectangle/polygon), `origin`, `$saved`. Relations: horizontal, vertical, coincident, tangent, equal, concentric,
 parallel, perpendicular, midpoint, collinear, symmetric (two items + centerline), fix, or any raw `sg…` name.
 

@@ -340,6 +340,9 @@ namespace Jeannot
             }
             Redraw(doc);
             var sb = new StringBuilder("unhatched in " + v.Name + ": " + (hits.Count == 0 ? "nothing matched" : string.Join(", ", hits.Select(h => h.Key + " " + h.Value + " face(s)"))));
+            if (hits.Count == 0 && unsure.Count == 0 && !all)
+                sb.Append(" (no component of this view has " + string.Join(" or ", comps.Select(c => "'" + c + "'")) + " in its name; components here: "
+                    + string.Join(", ", areas.Select(x => x.Key).Distinct()) + ")");
             if (unsure.Count > 0) sb.Append("\nleft hatched, the face could belong to: " + string.Join("; ", unsure.Distinct()));
             var others = ((object[])v.GetFaceHatches() ?? new object[0]).Cast<FaceHatch>().Where(x => x != null).SelectMany(owners).Distinct().ToList();
             if (others.Count > 0) sb.Append("\nstill hatched: " + string.Join(", ", others));
@@ -544,7 +547,9 @@ namespace Jeannot
             for (int r = 0; r < ta.RowCount && r < 40; r++)
             {
                 var cells = new List<string>();
-                for (int c = 0; c < ta.ColumnCount; c++) cells.Add(ta.get_DisplayedText(r, c));
+                // the template's header cells carry formatting codes (<FONT size=3.5>): report the text as it reads
+                for (int c = 0; c < ta.ColumnCount; c++)
+                    cells.Add(System.Text.RegularExpressions.Regex.Replace(ta.get_DisplayedText(r, c) ?? "", @"</?FONT[^>]*>", "", System.Text.RegularExpressions.RegexOptions.IgnoreCase));
                 sb.Append("  " + string.Join(" | ", cells) + "\n");
             }
             sb.Append(Overlaps(dwg));
