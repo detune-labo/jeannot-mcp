@@ -52,11 +52,11 @@ namespace Jeannot
             var sb = new StringBuilder();
             foreach (var kv in CylinderDatums(doc).Where(x => !before.Contains(x.Key)))
             {
-                string dim = kv.Value.Length > 0 ? kv.Value : "its diameter";
-                sb.Append("\ndatum " + kv.Key + " is on a cylinder: ISO 5459 puts its triangle on the line of " + dim +
+                string dim = kv.Value.Length > 0 ? kv.Value : null;
+                sb.Append("\ndatum " + kv.Key + " is on a cylinder: ISO 5459 puts its triangle on the line of " + (dim ?? "its diameter (add a size dimension first: action size)") +
                     " (its axis is the datum), set with the leader type Dimension, which the API cannot set. Ask the user: sw_progress teach=\"" +
-                    Progress.L("En el árbol DimXpert, editá el datum " + kv.Key + ": Directriz = Cota, elegí la cota " + dim + " y aceptá.",
-                               "In the DimXpert tree, edit datum " + kv.Key + ": Leader = Dimension, pick the " + dim + " dimension, OK.") +
+                    Progress.L("En el árbol DimXpert, editá el datum " + kv.Key + ": Directriz = Cota, elegí la cota " + (dim ?? "de su diámetro") + " y aceptá.",
+                               "In the DimXpert tree, edit datum " + kv.Key + ": Leader = Dimension, pick the " + (dim ?? "diameter") + " dimension, OK.") +
                     "\" (with no reaction within 20 s it goes to the report as a correction by hand). Check it on a drawing afterwards.");
             }
             return sb.ToString();
@@ -227,9 +227,11 @@ namespace Jeannot
 
                 case "gtol":
                 case "frame":
-                    return Result.Fail("Geometric frames are not created or edited in the part: the API leaves them empty or dangling " +
-                        "(recipe/dimxpert-gtol-api-limits). Set their values with action defaults before the scheme, delete the ones you do " +
-                        "not want, and put the rest on the drawing.");
+                    return Result.Fail("Geometric frames are not created or edited in the part: the API leaves them empty or dangling, or " +
+                        "does not keep the change (recipe/dimxpert-gtol-api-limits, retested 11/12/2026). Set their values with action defaults " +
+                        "before the scheme and delete the ones you do not want. A frame the scheme does not make: ask the user to add it by hand " +
+                        "(sw_progress teach=\"MBD Dimension > Geometric Tolerance on <face>: <symbol> <value> <datums>\"; with no answer it is left " +
+                        "as a correction by hand), or put it on the drawing (sw_drawing frame).");
 
                 default:
                     return Result.Fail("action: list | clean | defaults | datum | scheme | size | location | delete | views");

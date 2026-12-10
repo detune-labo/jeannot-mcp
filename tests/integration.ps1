@@ -198,6 +198,8 @@ Tool "sw_file" '{"action":"close","discard":true}' | Out-Null
 Tool "sw_file" '{"action":"open","path":"disc.SLDPRT"}' | Out-Null
 $o = Tool "sw_dimxpert" '{"action":"list"}'
 Check "after reopening: datums, frames with defaults, limits, nothing dangling" ($o -match "datum A" -and $o -match "datum B" -and $o -match "GTOL-FLAT> 0.02" -and $o -match "GTOL-SRUN> 0.04 A B" -and $o -match "60 limits 60/59.9" -and $o -notmatch "DANGLING" -and $o -match "no DimXpert problems") $o
+$o = Tool "sw_dimxpert" '{"action":"frame"}'
+Check "frame in the part is refused with the ways out (defaults, teach, drawing)" ($LASTEXITCODE -ne 0 -and $o -match "defaults" -and $o -match "teach=" -and $o -match "sw_drawing frame") $o
 $o = Tool "sw_dimxpert" '{"action":"views"}'
 Check "views lists the annotation views and what is in them" ($o -match "annotation view 1: looks along" -and $o -match "datum A") $o
 # datum A (the disc's face, normal along the axis) moves into the view that shows that face edge-on, not into the one looking at it

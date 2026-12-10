@@ -20,6 +20,14 @@ Refines recipe/dimxpert-mmc-dangling and recipe/dimxpert-drawing-frames-iram.
 - `dx.DeleteAllTolerances()` clears annotations and features. Afterwards fetch `DimXpertPart` again and **save before the
   next step**: inserting datums in the same call returned False and the auto scheme threw RPC_E_SERVERFAULT.
 
+## Retested 11/12/2026 (Jeannot 0.3.0, typed swdimxpert interop): still no way
+- `InsertGtol(Parallelism)` on a plane, then the **old** `Gtol.SetFrameValues(1, "0.06", "", "A", "", "")`: the frame leaves
+  `DimXpertPart.GetAnnotations()` at once (unlinked), like with `SetFrameValues2`.
+- `InsertGtol` then `SetFrameValues2(1, "0.06mm", …)`, **no rebuild**: unlinked immediately (dangling), so it is not the rebuild.
+- `SetFrameValues2(1, "0.05mm", …)` on an auto-scheme flatness frame: returns True, and after save and reopen it still reads 0.02.
+- A frame the scheme does not make is therefore added by a person (teach mode; with no answer it goes to the task report
+  as a correction by hand) or drawn on the drawing.
+
 ## Reliable procedure
 1. `DeleteAllTolerances` → save.
 2. Defaults in meters (`swUserPreferenceDoubleValue_e` 135 flatness, 136 perpendicularity of a feature of size, 140 position,
