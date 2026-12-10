@@ -40,6 +40,28 @@ namespace Jeannot
             var doc = Conn.Doc;
             var dwg = doc as DrawingDoc;
             if (dwg == null) return Result.Fail("sw_drawing works on a drawing: action=new, or make one the target with sw_file activate.");
+            try { return Act(action, doc, dwg, a); }
+            finally { KeepInFront(doc); }
+        }
+
+        /// Rebuilding a referenced model (annotations, section) can leave that model in front, and the next tool then acts
+        /// on it (seen by the visual regression: a part saved as .SLDDRW, a sheet captured as the 3D part): the drawing is
+        /// brought back to the front and stays the target.
+        static void KeepInFront(ModelDoc2 doc)
+        {
+            try
+            {
+                var front = Conn.App.ActiveDoc as ModelDoc2;
+                if (front != null && front.GetTitle() == doc.GetTitle()) return;
+                int err = 0;
+                Conn.App.ActivateDoc3(doc.GetTitle(), false, 0, ref err);
+                Conn.SetCurrent(doc);
+            }
+            catch { }
+        }
+
+        static Result Act(string action, ModelDoc2 doc, DrawingDoc dwg, Dictionary<string, object> a)
+        {
             switch (action)
             {
                 case "list": return Result.Text(List(doc, dwg));
@@ -330,7 +352,7 @@ namespace Jeannot
             doc.EditRebuild3();
             dwg.EditSheet();
             var dsec = (DrSection)v.GetSection();
-            string labelNote = SectionLabelName(doc);
+            string labelNote = SectionLabelName(doc) + SectionLineFull(doc);
             string scope = asm ? SectionScope(doc, parent, dsec, a) : "";
             string side = ArrowSide(doc, dwg, v, dsec, a.ContainsKey("flip") || Bool(a, "keepdir", false));
             doc.EditRebuild3();
@@ -413,6 +435,24 @@ namespace Jeannot
                 ext.SetUserPreferenceInteger((int)swUserPreferenceIntegerValue_e.swDetailingSectionViewLabels_Name, 0, (int)swDetailingViewLabelsName_e.swDetailingViewLabelsName_custom);
                 ext.SetUserPreferenceString((int)swUserPreferenceStringValue_e.swDetailingSectionViewLabels_CustomName, opt, "CORTE");
                 return "section labels read CORTE A-A (IRAM 4507)\n";
+            }
+            catch { return ""; }
+        }
+
+        /// ISO 128-44 / IRAM 4507: the cutting plane is a thin long-dashed dotted line across the view, thick at its ends and
+        /// changes of direction. SOLIDWORKS draws it whole only with the style "standard with connector"; the other styles
+        /// leave just the two ends with their arrows (user's catch on the assembly section, 11/12/2026).
+        static string SectionLineFull(ModelDoc2 doc)
+        {
+            try
+            {
+                var ext = doc.Extension;
+                int pref = (int)swUserPreferenceIntegerValue_e.swDetailingSectionViewLineStyleDisplay;
+                int want = (int)swDetailingSectionViewLineStyle_e.swDetailingSectionViewLineStyleDisplay_StandardWithConnector;
+                if (ext.GetUserPreferenceInteger(pref, 0) == want) return "";
+                ext.SetUserPreferenceInteger(pref, 0, want);
+                doc.EditRebuild3();
+                return "cutting line drawn whole, thin chain line between thick ends (ISO 128-44, IRAM 4507)\n";
             }
             catch { return ""; }
         }
@@ -681,17 +721,35 @@ namespace Jeannot
                     foreach (var m in models)
                     {
                         int k = 0;
-                        foreach (AnnotationView av in (object[])m.Extension.AnnotationViews ?? new object[0])
+                        double mu; Sw.DocUnit(m, out mu);
+                        var avs = ((object[])m.Extension.AnnotationViews ?? new object[0]).Cast<AnnotationView>().ToList();
+                        Func<AnnotationView, bool> onSheet = av =>
+                        {
+                            var q = (double[])av.GetViewRotation();
+                            return Views(dwg).Any(v => v.ReferencedDocument is ModelDoc2 && Direction(v) == Axis(q[2], q[5], q[8]));
+                        };
+                        var usedStd = avs.Where(onSheet).Select(av => { var q = (double[])av.GetViewRotation(); return Sw.ViewAlong(m, q[2], q[5], q[8]); }).FirstOrDefault(s => s != null);
+                        foreach (var av in avs)
                         {
                             k++;
                             if (av.AnnotationCount == 0) continue;
                             var r = (double[])av.GetViewRotation();
                             string std = Sw.ViewAlong(m, r[2], r[5], r[8]);
-                            bool shown = Views(dwg).Any(v => v.ReferencedDocument is ModelDoc2 && Direction(v) == Axis(r[2], r[5], r[8]));
+                            bool shown = onSheet(av);
                             sb.Append("  " + Path.GetFileName(m.GetPathName()) + " annotation view " + k + ": " + av.AnnotationCount + " annotation(s), looks along " + Axis(r[2], r[5], r[8])
                                 + ", rotation " + string.Join(" ", r.Take(9).Select(F))
                                 + (std == null ? "" : " -> the '" + std + "' standard view of this model looks that way" + (shown ? " (a view on this sheet does)" : ": add one (views:[{view:'" + std + "'}]) or a section along it, and import again"))
                                 + "\n");
+                            if (!shown)
+                            {
+                                var those = ((object[])av.Annotations ?? new object[0]).OfType<Annotation>().Where(x => x.IsDimXpert()).ToList();
+                                foreach (var an in those) sb.Append("    not on the sheet: " + DimXpert.AnnoId(an, mu) + "\n");
+                                if (usedStd != null && those.Count > 0)
+                                {
+                                    sb.Append("    or move them in the part to a view this sheet uses: sw_dimxpert action=views move=["
+                                        + string.Join(", ", those.Select(x => "'" + x.GetName() + "'")) + "] to='" + usedStd + "', then import again\n");
+                                }
+                            }
                         }
                     }
                     foreach (var v in Views(dwg)) sb.Append("  drawing view '" + v.Name + "' looks along " + Direction(v) + ", rotation " + string.Join(" ", Rot(v).Select(F)) + "\n");
@@ -728,6 +786,14 @@ namespace Jeannot
             Redraw(doc);
             foreach (var v in ViewsArg(dwg, a)) sb.Append(Separate(doc, dwg, v));
             foreach (var v in ViewsArg(dwg, a)) sb.Append(LabelBelow(doc, v));
+            Redraw(doc);
+            var dbg = Bool(a, "debug", false) ? new StringBuilder() : null;
+            string clr = ClearDims(doc, dwg, ViewsArg(dwg, a).ToList(), dbg);
+            if (dbg != null) sb.Append(dbg);
+            foreach (var w in clr.Split('\n').Where(l => l.StartsWith("WARNING ")))
+                Progress.Manual(Progress.L("Plano " + doc.GetTitle() + ": reacomodar a mano: ", "Drawing " + doc.GetTitle() + ": arrange by hand: ") + w.Substring(8).Trim(),
+                                Progress.L("Jeannot no encontró lugar libre", "Jeannot found no free place"));
+            sb.Append(clr.Length > 0 ? clr : "no dimension text touches an edge, another dimension or a note\n");
             sb.Append(Overlaps(dwg));
             return Result.Text(sb.Length == 0 ? "no dimensions" : sb.ToString().TrimEnd());
         }
@@ -860,6 +926,246 @@ namespace Jeannot
             if (sb.Length > 0) doc.EditRebuild3();
             return sb.ToString();
         }
+
+        // ------------------------------------------------------------------ annotations clear of everything else
+        /// One annotation as something that takes room on the sheet (mm): its text box and its lines. A frame attached to
+        /// a dimension shares the dimension's family: the two sit together and move together.
+        class Item { public Annotation A; public View V; public string Family, Id, Kind; public double[] Box; public List<double[]> Lines = new List<double[]>(); public bool Movable; }
+
+        /// The sheet box (mm) of an annotation's text: each text piece is a run of InBoxWidth along its angle from its
+        /// position, the text height high (display data, sheet metres). Null when it has no text.
+        static double[] TextBox(Annotation an)
+        {
+            var dd = an.GetDisplayData() as DisplayData;
+            if (dd == null) return null;
+            double x1 = double.MaxValue, y1 = double.MaxValue, x2 = double.MinValue, y2 = double.MinValue;
+            for (int i = 0; i < dd.GetTextCount(); i++)
+            {
+                var p = dd.GetTextPositionAtIndex(i) as double[];
+                if (p == null || p.Length < 2 || Math.Abs(p[0]) + Math.Abs(p[1]) < 1e-9) continue;
+                string t = dd.GetTextAtIndex(i) ?? "";
+                if (t.Trim() == "") continue;
+                double h = dd.GetTextHeightAtIndex(i), w = dd.GetTextInBoxWidthAtIndex(i), ang = dd.GetTextAngleAtIndex(i);
+                if (w <= 0) w = h * 0.7 * t.Length;
+                double ux = Math.Cos(ang), uy = Math.Sin(ang), nx = -uy, ny = ux;
+                foreach (var c in new[] { new[] { 0.0, 0.0 }, new[] { w, 0.0 }, new[] { 0.0, h }, new[] { w, h } })
+                {
+                    double x = p[0] + c[0] * ux + c[1] * nx, y = p[1] + c[0] * uy + c[1] * ny;
+                    x1 = Math.Min(x1, x); y1 = Math.Min(y1, y); x2 = Math.Max(x2, x); y2 = Math.Max(y2, y);
+                }
+            }
+            return x1 == double.MaxValue ? null : new[] { x1 * 1000, y1 * 1000, x2 * 1000, y2 * 1000 };
+        }
+
+        /// An annotation's own lines (dimension, extension, leader, frame), sheet mm.
+        static List<double[]> AnnoLines(Annotation an)
+        {
+            var l = new List<double[]>();
+            var dd = an.GetDisplayData() as DisplayData;
+            if (dd == null) return l;
+            for (int i = 0; i < dd.GetLineCount(); i++)
+            {
+                var s = dd.GetLineAtIndex3(i) as double[];
+                if (s == null || s.Length < 10) continue;
+                l.Add(new[] { s[4] * 1000, s[5] * 1000, s[7] * 1000, s[8] * 1000 });
+            }
+            return l;
+        }
+
+        /// The drawn edges of a view (hatch left out) as sheet segments in mm, from GetPolylines7.
+        static List<double[]> EdgeSegs(View v)
+        {
+            var segs = new List<double[]>();
+            object pl;
+            try { v.GetPolylines7(1, out pl); } catch { return segs; }
+            var d = pl as double[];
+            if (d == null) return segs;
+            var t = (double[])((MathTransform)v.ModelToViewTransform).ArrayData;
+            // the points come already turned to the view (x, y on the sheet, z depth), unscaled, from the model origin
+            Func<int, double[]> at = k => new[] { (t[12] * d[k] + t[9]) * 1000, (t[12] * d[k + 1] + t[10]) * 1000 };
+            int i = 0;
+            while (i + 1 < d.Length)
+            {
+                int gs = (int)d[i + 1];
+                int npAt = i + 2 + gs + 6;
+                if (npAt >= d.Length) break;
+                int np = (int)d[npAt], p0 = npAt + 1;
+                if (np < 0 || p0 + 3 * np > d.Length) break;
+                for (int k = 1; k < np; k++)
+                {
+                    var a = at(p0 + 3 * (k - 1)); var b = at(p0 + 3 * k);
+                    segs.Add(new[] { a[0], a[1], b[0], b[1] });
+                }
+                i = p0 + 3 * np;
+            }
+            return segs;
+        }
+
+        static bool BoxesMeet(double[] a, double[] b) { return a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]; }
+
+        /// Whether a segment crosses or lies in a box (Liang-Barsky clipping).
+        static bool SegHitsBox(double[] s, double[] b)
+        {
+            double t0 = 0, t1 = 1, dx = s[2] - s[0], dy = s[3] - s[1];
+            var p = new[] { -dx, dx, -dy, dy };
+            var q = new[] { s[0] - b[0], b[2] - s[0], s[1] - b[1], b[3] - s[1] };
+            for (int i = 0; i < 4; i++)
+            {
+                if (Math.Abs(p[i]) < 1e-12) { if (q[i] < 0) return false; continue; }
+                double r = q[i] / p[i];
+                if (p[i] < 0) { if (r > t1) return false; if (r > t0) t0 = r; }
+                else { if (r < t0) return false; if (r < t1) t1 = r; }
+            }
+            return true;
+        }
+
+        static double[] Grow(double[] b, double m) { return new[] { b[0] - m, b[1] - m, b[2] + m, b[3] + m }; }
+
+        /// Every annotation of the sheet (title block included) with its room; the dimensions and frames on their own of the
+        /// views given can move (a datum tag never: its triangle marks its feature).
+        static List<Item> Items(DrawingDoc dwg, List<View> which)
+        {
+            var names = new HashSet<string>(which.Select(v => v.Name));
+            var l = new List<Item>();
+            foreach (var x in Annos(dwg, true))
+            {
+                if (x.A.Visible == (int)swAnnotationVisibilityState_e.swAnnotationHidden) continue;   // hidden: takes no room
+                var it = new Item { A = x.A, V = x.V, Kind = x.Kind, Family = x.V.Name + "|" + x.A.GetName() };
+                it.Id = x.A.OwnerType == (int)swAnnotationOwner_e.swAnnotationOwner_DrawingTemplate ? "the title block"
+                    : x.Kind + " '" + Shorten(x.Text ?? "", 24) + "' in '" + x.V.Name + "'";
+                if (x.Kind == "note")
+                {
+                    var e = ((Note)x.A.GetSpecificAnnotation()).GetExtent() as double[];
+                    if (e == null || e.Length < 6 || Math.Abs(e[3] - e[0]) < 1e-6) continue;
+                    it.Box = new[] { e[0] * 1000, e[1] * 1000, e[3] * 1000, e[4] * 1000 };
+                }
+                else
+                {
+                    it.Box = TextBox(x.A);
+                    it.Lines = AnnoLines(x.A);
+                    if (it.Box != null && (x.Kind == "frame" || x.Kind == "datum")) it.Box = Grow(it.Box, 1.2);   // the frame around the text
+                }
+                if (x.Kind == "frame")
+                {
+                    // a frame under a dimension belongs to it (attached entity of type dimension)
+                    var types = x.A.GetAttachedEntityTypes() as int[];
+                    var ents = x.A.GetAttachedEntities3() as object[];
+                    for (int i = 0; types != null && ents != null && i < Math.Min(types.Length, ents.Length); i++)
+                    {
+                        var dd = ents[i] as DisplayDimension;
+                        if (types[i] == (int)swSelectType_e.swSelDIMENSIONS && dd != null) it.Family = x.V.Name + "|" + ((Annotation)dd.GetAnnotation()).GetName();
+                    }
+                }
+                it.Movable = names.Contains(x.V.Name) && it.Box != null
+                    && (x.Kind == "dimension" || (x.Kind == "frame" && it.Family == x.V.Name + "|" + x.A.GetName()));
+                l.Add(it);
+            }
+            return l;
+        }
+
+        /// What a box runs into, other than its own family: an edge, another annotation's text or lines.
+        static string HitBy(double[] box, string family, List<Item> items, List<double[]> edges, List<string> edgeOwner, Annotation self = null)
+        {
+            foreach (var o in items)
+            {
+                if (o.Family == family)
+                {
+                    // its own frame: only text on text counts (they sit side by side, joined by lines)
+                    if (self != null && o.A != self && o.Box != null && BoxesMeet(Grow(box, -0.3), o.Box)) return o.Id;
+                    continue;
+                }
+                if (o.Box != null && BoxesMeet(box, o.Box)) return o.Id;
+                foreach (var s in o.Lines) if (SegHitsBox(s, box)) return o.Id;
+            }
+            for (int i = 0; i < edges.Count; i++) if (SegHitsBox(edges[i], box)) return edgeOwner[i];
+            return null;
+        }
+
+        /// Every dimension and loose frame of the views given is kept off the part's edges, the other
+        /// annotations (their texts and lines), the other views and the sheet's edge: one that touches any is moved by the
+        /// least distance (1 mm steps, up to 40 mm) that clears it, away from its view's centre (straight out for a
+        /// diameter or radius, square to the text for the others, then along it); what cannot be cleared is named in a
+        /// WARNING.
+        static string ClearDims(ModelDoc2 doc, DrawingDoc dwg, List<View> which, StringBuilder dbg = null)
+        {
+            const double clear = 0.8;   // mm around a text
+            var all = Views(dwg);
+            var size = SheetSize(dwg);
+            var edges = new List<double[]>(); var edgeOwner = new List<string>();
+            foreach (var v in all) foreach (var s in EdgeSegs(v)) { edges.Add(s); edgeOwner.Add("the part's edges in '" + v.Name + "'"); }
+            var sb = new StringBuilder();
+            var items = Items(dwg, which);
+            int moved = 0;
+            var order = items.Where(x => x.Movable).Select(x => x.Family).Distinct().ToList();
+            foreach (var fam in order)
+            {
+                var it = Items(dwg, which).FirstOrDefault(x => x.Family == fam && x.Movable);
+                if (it == null) continue;
+                items = Items(dwg, which);
+                var v = it.V;
+                var vc = Centre(v);
+                var others = all.Where(x => x.Name != v.Name).Select(x => Outline(x)).ToList();
+                Func<double[], string> hit = b =>
+                {
+                    if (b[0] < 10 || b[1] < 10 || b[2] > size[0] - 10 || b[3] > size[1] - 10) return "the sheet's edge";
+                    foreach (var o in others) if (BoxesMeet(b, o)) return "another view";
+                    return HitBy(b, fam, items, edges, edgeOwner);
+                };
+                var tb = it.Box;
+                string what = hit(Grow(tb, clear));
+                if (what == null) continue;
+                double cx = (tb[0] + tb[2]) / 2 - vc[0], cy = (tb[1] + tb[3]) / 2 - vc[1], cl = Math.Sqrt(cx * cx + cy * cy);
+                if (cl < 1e-6) { cx = 0; cy = 1; cl = 1; }
+                cx /= cl; cy /= cl;
+                var ddata = it.A.GetDisplayData() as DisplayData;
+                double ang = ddata != null && ddata.GetTextCount() > 0 ? ddata.GetTextAngleAtIndex(0) : 0;
+                double nx = -Math.Sin(ang), ny = Math.Cos(ang);
+                if (nx * cx + ny * cy < 0) { nx = -nx; ny = -ny; }
+                double ux = Math.Cos(ang), uy = Math.Sin(ang);
+                if (ux * cx + uy * cy < 0) { ux = -ux; uy = -uy; }
+                var dd = it.A.GetSpecificAnnotation() as DisplayDimension;
+                int type = dd == null ? -1 : dd.Type2;
+                bool radial = dd == null || type == (int)swDimensionType_e.swDiameterDimension || type == (int)swDimensionType_e.swRadialDimension;
+                var dirs = radial ? new[] { new[] { cx, cy }, new[] { nx, ny }, new[] { -nx, -ny } } : new[] { new[] { nx, ny }, new[] { ux, uy }, new[] { -ux, -uy } };
+                if (dbg != null) dbg.Append("  " + it.Id + " box " + string.Join(" ", tb.Select(F)) + " hits " + what + "\n");
+                // the free places nearest first; each tried for real, as SOLIDWORKS may put the text elsewhere
+                // (a dimension's text keeps to its line), and taken back when it lands on something
+                var pos = (double[])it.A.GetPosition();
+                double[] best = null;
+                int tries = 0;
+                for (int step = 1; step <= 40 && best == null && tries < 6; step++)
+                    foreach (var dv in dirs)
+                    {
+                        double ox = dv[0] * step, oy = dv[1] * step;
+                        if (hit(Grow(new[] { tb[0] + ox, tb[1] + oy, tb[2] + ox, tb[3] + oy }, clear)) != null) continue;
+                        tries++;
+                        it.A.SetPosition2(pos[0] + ox / 1000, pos[1] + oy / 1000, pos.Length > 2 ? pos[2] : 0);
+                        doc.GraphicsRedraw2();
+                        var nb = TextBox(it.A);
+                        string landed = nb == null ? null : hit(nb);
+                        if (dbg != null) dbg.Append("    try " + F(ox) + "," + F(oy) + " -> " + (nb == null ? "?" : string.Join(" ", nb.Select(F))) + (landed == null ? " free" : " hits " + landed) + "\n");
+                        if (landed == null) { best = new[] { ox, oy }; break; }
+                        it.A.SetPosition2(pos[0], pos[1], pos.Length > 2 ? pos[2] : 0);
+                        if (tries >= 6) break;
+                    }
+                if (best == null) { doc.GraphicsRedraw2(); sb.Append("WARNING " + it.Id + " touches " + what + " and has no free place within 40 mm: move it (action edit)\n"); continue; }
+                moved++;
+                sb.Append(it.Id + " moved " + F(Math.Sqrt(best[0] * best[0] + best[1] * best[1])) + " mm, off " + what + "\n");
+            }
+            if (moved > 0) Redraw(doc);
+            // where the texts really landed (a dimension's line and its frame follow its text)
+            items = Items(dwg, which);
+            foreach (var it in items.Where(x => x.Movable || (x.Kind == "frame" && which.Any(v => v.Name == x.V.Name) && x.Box != null)))
+            {
+                string what = HitBy(it.Box, it.Family, items, edges, edgeOwner, it.A);
+                if (what != null && !sb.ToString().Contains("WARNING " + it.Id) && !sb.ToString().Contains("WARNING " + what + " touches " + it.Id))
+                    sb.Append("WARNING " + it.Id + " " + (moved > 0 ? "still touches " : "touches ") + what + ": move it (action edit)\n");
+            }
+            return sb.ToString();
+        }
+
+
+        static string Shorten(string s, int n) { s = s.Replace("\r", "").Replace("\n", " / "); return s.Length <= n ? s : s.Substring(0, n) + "…"; }
 
         static Result CenterMarks(ModelDoc2 doc, DrawingDoc dwg, Dictionary<string, object> a)
         {

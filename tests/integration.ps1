@@ -188,6 +188,7 @@ $o = Tool "sw_dimxpert" '{"action":"datum","label":"A","select":[{"face":"plane"
 Check "datum A on a plane" ($o -match "datum A created" -and $o -match "no DimXpert problems") $o
 $o = Tool "sw_dimxpert" '{"action":"scheme","type":"turned","select":[{"face":"plane","largest":true},{"face":"cylinder","diameter":20}]}'
 Check "turned scheme" ($o -match "annotation\(s\) created" -and $o -match "no DimXpert problems") $o
+Check "a datum on a cylinder asks for the leader Dimension (teach)" ($o -match "datum B is on a cylinder" -and $o -match "sw_progress teach=") $o
 $o = Tool "sw_dimxpert" '{"action":"scheme","type":"turned","select":[{"face":"plane","largest":true},{"face":"cylinder","diameter":20}]}'
 Check "a second scheme is refused" ($LASTEXITCODE -ne 0 -and $o -match "duplicates") $o
 $o = Tool "sw_dimxpert" '{"action":"size","dims":[{"nominal":60,"limits":[59.9,60]},{"nominal":20,"limits":[20,20.13]}]}'
@@ -197,6 +198,15 @@ Tool "sw_file" '{"action":"close","discard":true}' | Out-Null
 Tool "sw_file" '{"action":"open","path":"disc.SLDPRT"}' | Out-Null
 $o = Tool "sw_dimxpert" '{"action":"list"}'
 Check "after reopening: datums, frames with defaults, limits, nothing dangling" ($o -match "datum A" -and $o -match "datum B" -and $o -match "GTOL-FLAT> 0.02" -and $o -match "GTOL-SRUN> 0.04 A B" -and $o -match "60 limits 60/59.9" -and $o -notmatch "DANGLING" -and $o -match "no DimXpert problems") $o
+$o = Tool "sw_dimxpert" '{"action":"views"}'
+Check "views lists the annotation views and what is in them" ($o -match "annotation view 1: looks along" -and $o -match "datum A") $o
+# datum A (the disc's face, normal along the axis) moves into the view that shows that face edge-on, not into the one looking at it
+$o = Tool "sw_dimxpert" '{"action":"views","move":["A"],"to":"right"}'
+Check "views move: datum A to the right annotation view" ($o -match "moved 1 of 1 to annotation view \d+ \('right'\)" -and $o -match "= 'right' view, \d+ DimXpert annotation\(s\)[^\n]*(\r?\n  [^\n]*)*\r?\n  datum A") $o
+$o = Tool "sw_dimxpert" '{"action":"views","move":["TXD2"],"to":"right"}'
+Check "views move: what SOLIDWORKS keeps (a diameter) is said, nothing claimed" ($LASTEXITCODE -ne 0 -and $o -match "nothing moved" -and $o -match "edge-on") $o
+$o = Tool "sw_dimxpert" '{"action":"views","move":["Z"],"to":"front"}'
+Check "views move: an unknown annotation is refused" ($LASTEXITCODE -ne 0 -and $o -match "nothing to move") $o
 $o = Tool "sw_dimxpert" '{"action":"delete","items":[{"type":"CircularRunout"}]}'
 Check "delete by type: the runout goes" ($o -match "deleted .+ \(GeoTol_CircularRunout\)" -and $o -notmatch "NOT deleted") $o
 $o = Tool "sw_dimxpert" '{"action":"delete","items":[{"type":"DistanceBetween","nominal":99}]}'

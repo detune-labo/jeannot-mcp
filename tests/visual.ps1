@@ -4,7 +4,7 @@ approved references. Text checks (integration.ps1) say what Jeannot reports; thi
 
   tests\visual.ps1 -Exe bin-dev\jeannot.exe -Cases tests\visual-cases.json -Dir <folder>
   tests\visual.ps1 ... -Approve            # take this run's pictures as the new references (after looking at them)
-  tests\visual.ps1 ... -Only disc          # one case
+  tests\visual.ps1 ... -Only disc,brida    # some cases
 
 <folder> holds:
   inputs\   models a case copies in (never modified: each run works on copies)
@@ -74,9 +74,11 @@ public static class PicDiff {
 "@
 
 $list = Get-Content -Raw -Encoding UTF8 $Cases | ConvertFrom-Json
-$fail = 0; $new = 0
+$fail = 0; $new = 0; $ran = 0
+$onlyNames = if ($Only) { @($Only -split "," | ForEach-Object { $_.Trim() } | Where-Object { $_ }) } else { @() }
 foreach ($c in $list) {
-    if ($Only -and $c.name -ne $Only) { continue }
+    if ($onlyNames.Count -gt 0 -and $onlyNames -notcontains $c.name) { continue }
+    $ran++
     Write-Host "=== $($c.name)"
     # a clean workspace with fresh copies of the inputs
     Tool "sw_file" '{"action":"close","all":true,"discard":true}' | Out-Null
@@ -116,12 +118,13 @@ foreach ($c in $list) {
     $total = 0L; $box = ""
     $d = [PicDiff]::Compare($ref, $png, (Join-Path $out "$($c.name)-diff.png"), [ref]$total, [ref]$box)
     $pct = [math]::Round(100.0 * $d / $total, 3)
-    $refLog = Get-Content (Join-Path $refs "$($c.name).log") -ErrorAction SilentlyContinue
+    $refLog = Get-Content -Encoding UTF8 (Join-Path $refs "$($c.name).log") -ErrorAction SilentlyContinue
     $logDiff = if ($refLog) { @(Compare-Object $refLog ($text -split "`r?`n")).Count } else { -1 }
     if ($pct -le $Tolerance) { Write-Host "  PASS ($pct % of pixels changed; $logDiff log line(s) differ)" }
     else { Write-Host "  FAIL: $pct % of pixels changed, $box; see out\$($c.name)-diff.png ($logDiff log line(s) differ)"; $fail++ }
 }
 Remove-Item $tmp -ErrorAction SilentlyContinue
 Write-Host ""
+if ($ran -eq 0) { Write-Host "no case ran: -Only '$Only' names none of $(@($list | ForEach-Object { $_.name }) -join ', ')"; exit 1 }
 Write-Host $(if ($fail) { "$fail case(s) FAILED" } elseif ($new) { "$new case(s) without reference" } else { "all cases match their references" })
 exit $fail

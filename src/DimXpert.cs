@@ -1,6 +1,6 @@
 // sw_dimxpert: DimXpert on the target part, following the procedure verified in recipe/dimxpert-gtol-api-limits:
 // clean → defaults (before the scheme) → datums → auto scheme → size dimensions and limits. Faces are chosen with the
-// usual `select` list (shape selection works). Late-bound: the build does not reference the swdimxpert interop.
+// usual `select` list (shape selection works). Typed against the swdimxpert interop of the installation (resolved at run time).
 // Frames the API cannot create or edit without leaving them dangling are not offered: they go on the drawing.
 using System;
 using System.Collections.Generic;
@@ -9,6 +9,7 @@ using System.Linq;
 using System.Text;
 using SolidWorks.Interop.sldworks;
 using SolidWorks.Interop.swconst;
+using DX = SolidWorks.Interop.swdimxpert;
 
 namespace Jeannot
 {
@@ -17,6 +18,50 @@ namespace Jeannot
         static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
         const int Counterbore = 256, Countersink = 512, CompoundHole = 32768;
 
+        /// The datums of the part on a cylindrical face (label → the DimXpert size dimension of that face, as "Ø20.07", or "").
+        static Dictionary<string, string> CylinderDatums(ModelDoc2 doc)
+        {
+            var r = new Dictionary<string, string>();
+            var anns = ((object[])doc.Extension.GetAnnotations() ?? new object[0]).Cast<Annotation>().ToList();
+            foreach (var an in anns.Where(x => x.GetType() == (int)swAnnotationType_e.swDatumTag))
+            {
+                var face = ((object[])an.GetAttachedEntities3() ?? new object[0]).OfType<Face2>().FirstOrDefault();
+                if (face == null) continue;
+                var surf = face.GetSurface() as Surface;
+                if (surf == null || !surf.IsCylinder()) continue;
+                string size = "";
+                foreach (var d in anns.Where(x => x.GetType() == (int)swAnnotationType_e.swDisplayDimension && x.IsDimXpert()))
+                {
+                    var ents = (object[])d.GetAttachedEntities3() ?? new object[0];
+                    if (!ents.OfType<Face2>().Any(f => Conn.App.IsSame(f, face) == (int)swObjectEquality.swObjectSame)) continue;
+                    var dd = d.GetSpecificAnnotation() as DisplayDimension;
+                    if (dd == null || dd.Type2 != (int)swDimensionType_e.swDiameterDimension) continue;
+                    size = "Ø" + (dd.GetDimension2(0).SystemValue * 1000).ToString("0.###", Inv);
+                    break;
+                }
+                r[((DatumTag)an.GetSpecificAnnotation()).GetLabel()] = size;
+            }
+            return r;
+        }
+
+        /// ISO 5459: the datum of a feature of size (a cylinder: its axis) sits on that feature's size dimension line. DimXpert
+        /// does that with the datum's leader type "Dimension", which the API cannot set (tested 10/12/2026: InsertDatum with the
+        /// dimension selected, SetAttachedEntities, the macro recorder: none does it): the agent asks the user, in teach mode.
+        static string LeaderHint(ModelDoc2 doc, List<string> before)
+        {
+            var sb = new StringBuilder();
+            foreach (var kv in CylinderDatums(doc).Where(x => !before.Contains(x.Key)))
+            {
+                string dim = kv.Value.Length > 0 ? kv.Value : "its diameter";
+                sb.Append("\ndatum " + kv.Key + " is on a cylinder: ISO 5459 puts its triangle on the line of " + dim +
+                    " (its axis is the datum), set with the leader type Dimension, which the API cannot set. Ask the user: sw_progress teach=\"" +
+                    Progress.L("En el árbol DimXpert, editá el datum " + kv.Key + ": Directriz = Cota, elegí la cota " + dim + " y aceptá.",
+                               "In the DimXpert tree, edit datum " + kv.Key + ": Leader = Dimension, pick the " + dim + " dimension, OK.") +
+                    "\" (with no reaction within 20 s it goes to the report as a correction by hand). Check it on a drawing afterwards.");
+            }
+            return sb.ToString();
+        }
+
         public static Result Run(string action, Dictionary<string, object> a)
         {
             var doc = Conn.Doc;
@@ -24,7 +69,7 @@ namespace Jeannot
             action = (action ?? "list").ToLowerInvariant();
             double um; Sw.DocUnit(doc, out um);
             var sb = new StringBuilder();
-            dynamic dx = Part(doc);
+            DX.DimXpertPart dx = Part(doc);
             object o;
 
             switch (action)
@@ -92,16 +137,18 @@ namespace Jeannot
                         if (string.IsNullOrEmpty(label)) return Result.Fail("datum needs label (A, B, C…) and select (the face).");
                         var err = Select(doc, a, 1);
                         if (err != null) return Result.Fail(err);
+                        var datumsBefore = CylinderDatums(doc).Keys.ToList();
                         doc.Extension.SetUserPreferenceString((int)swUserPreferenceStringValue_e.swDetailingNextDatumFeatureLabel, 0, label);
                         int before = (int)dx.GetAnnotationCount();
-                        dynamic op = dx.GetDimOption();
-                        SetProp(op, "DatumLength", a.TryGetValue("length", out o) ? Len(o, um) : 0.012);
-                        SetProp(op, "FeatureSelectorOptions", new int[] { 0 });
+                        DX.DimXpertDimensionOption op = dx.GetDimOption();
+                        op.DatumLength = a.TryGetValue("length", out o) ? Len(o, um) : 0.012;
+                        op.FeatureSelectorOptions = new int[] { 0 };
                         bool ok = dx.InsertDatum(op);
                         doc.ClearSelection2(true);
                         int after = (int)dx.GetAnnotationCount();
                         if (after <= before) return Result.Fail("datum " + label + " was not created (InsertDatum " + ok + "). After a clean, save first; the face must be a plane or a feature of size.");
                         sb.Append("datum " + label + " created");
+                        sb.Append(LeaderHint(doc, datumsBefore));
                         break;
                     }
 
@@ -111,6 +158,7 @@ namespace Jeannot
                         var err = Select(doc, a, 0);
                         if (err != null) return Result.Fail(err);
                         int before = (int)dx.GetAnnotationCount();
+                        var cylBefore = CylinderDatums(doc).Keys.ToList();
                         // datums placed beforehand are expected; anything else means a scheme already ran
                         int done = ((object[])dx.GetAnnotations() ?? new object[0]).Count(x => TypeName(x) != "Datum");
                         if (done > 0 && !Bool(a, "again"))
@@ -118,7 +166,7 @@ namespace Jeannot
                             doc.ClearSelection2(true);
                             return Result.Fail("the part already has " + done + " DimXpert annotation(s) besides datums: running the scheme again duplicates features. Use action clean first, or again:true.");
                         }
-                        dynamic opt = dx.GetAutoDimSchemeOption();
+                        DX.DimXpertAutoDimSchemeOption opt = dx.GetAutoDimSchemeOption();
                         string type = (Str(a, "type") ?? "prismatic").ToLowerInvariant();
                         string tol = (Str(a, "tolerance") ?? "geometric").ToLowerInvariant();
                         string pat = (Str(a, "pattern") ?? (type == "turned" ? "polar" : "linear")).ToLowerInvariant();
@@ -134,6 +182,7 @@ namespace Jeannot
                         if (after <= before) return Result.Fail("the scheme created nothing. On turned parts the primary must be a plane and the secondary a cylinder (not a cone; two cylinders give nothing).");
                         sb.Append("scheme (" + type + ", " + tol + ", " + pat + (Bool(a, "compound") ? "" : ", without counterbore/countersink/compound holes: add those with action size") + "): "
                             + (after - before) + " annotation(s) created");
+                        sb.Append(LeaderHint(doc, cylBefore));
                         break;
                     }
 
@@ -145,8 +194,8 @@ namespace Jeannot
                             var err = Select(doc, a, 0);
                             if (err != null) return Result.Fail(err);
                             int before = (int)dx.GetAnnotationCount();
-                            dynamic op = dx.GetDimOption();
-                            SetProp(op, "FeatureSelectorOptions", action == "size" ? new int[] { 0 } : new int[] { 0, 0 });
+                            DX.DimXpertDimensionOption op = dx.GetDimOption();
+                            op.FeatureSelectorOptions = action == "size" ? new int[] { 0 } : new int[] { 0, 0 };
                             if (action == "size") dx.InsertSizeDimension(op); else dx.InsertLocationDimension(op);   // false even when it works
                             doc.ClearSelection2(true);
                             int after = (int)dx.GetAnnotationCount();
@@ -173,6 +222,9 @@ namespace Jeannot
                         break;
                     }
 
+                case "views":
+                    return Views(doc, a, um);
+
                 case "gtol":
                 case "frame":
                     return Result.Fail("Geometric frames are not created or edited in the part: the API leaves them empty or dangling " +
@@ -180,18 +232,111 @@ namespace Jeannot
                         "not want, and put the rest on the drawing.");
 
                 default:
-                    return Result.Fail("action: list | clean | defaults | datum | scheme | size | location | delete");
+                    return Result.Fail("action: list | clean | defaults | datum | scheme | size | location | delete | views");
             }
             sb.Append('\n').Append(Summary(doc));
             return Result.Text(sb.ToString());
         }
 
-        static dynamic Part(ModelDoc2 doc)
+        // ------------------------------------------------------------------ annotation views
+        /// One annotation, as the views action names it: datum A, frame ⌖ Ø0.14 A C, size Ø20.07…, and its name.
+        public static string AnnoId(Annotation an, double um)
+        {
+            string s;
+            var dt = an.GetSpecificAnnotation() as DatumTag;
+            var g = an.GetSpecificAnnotation() as Gtol;
+            var dd = an.GetSpecificAnnotation() as DisplayDimension;
+            if (dt != null) s = "datum " + dt.GetLabel();
+            else if (g != null) s = "frame " + Frame(g);
+            else if (dd != null) s = "dimension " + DimText(dd, um);
+            else s = "annotation";
+            return s + " (" + an.GetName() + ")";
+        }
+
+        static string AxisName(double x, double y, double z)
+        {
+            if (Math.Abs(x) > 0.99) return x > 0 ? "+X" : "-X";
+            if (Math.Abs(y) > 0.99) return y > 0 ? "+Y" : "-Y";
+            if (Math.Abs(z) > 0.99) return z > 0 ? "+Z" : "-Z";
+            return F(x) + "," + F(y) + "," + F(z);
+        }
+
+        /// The part's annotation views with their DimXpert annotations; move:[datum labels, names or text] to:'front' (a standard
+        /// view or the view number) moves them there. A drawing view takes a DimXpert annotation only from the annotation view that
+        /// looks at the model as it does: an annotation in a view the drawing does not use never reaches the sheet.
+        static Result Views(ModelDoc2 doc, Dictionary<string, object> a, double um)
+        {
+            var avs = ((object[])doc.Extension.AnnotationViews ?? new object[0]).Cast<AnnotationView>().ToList();
+            Func<AnnotationView, string> std = av =>
+            {
+                var r = (double[])av.GetViewRotation();
+                return Sw.ViewAlong(doc, r[2], r[5], r[8]);
+            };
+            Func<AnnotationView, List<Annotation>> anns = av => ((object[])av.Annotations ?? new object[0]).OfType<Annotation>().Where(x => x.IsDimXpert()).ToList();
+            var sb = new StringBuilder();
+            object o;
+            var move = a.TryGetValue("move", out o) ? (o as object[] ?? new[] { o }).Select(x => System.Convert.ToString(x, Inv).Trim()).Where(x => x.Length > 0).ToList() : null;
+            if (move != null && move.Count > 0)
+            {
+                var to = Str(a, "to");
+                if (string.IsNullOrEmpty(to)) return Result.Fail("views move needs to: a standard view ('front', 'top', 'right'…) or the annotation view's number from action views.");
+                int n;
+                AnnotationView target = int.TryParse(to, out n) && n >= 1 && n <= avs.Count ? avs[n - 1]
+                    : avs.FirstOrDefault(av => string.Equals(std(av), to, StringComparison.OrdinalIgnoreCase));
+                if (target == null) return Result.Fail("no annotation view looks as '" + to + "' does: see action views (the part's annotation views and where they look).");
+                var picked = new List<Annotation>(); var missing = new List<string>();
+                var all = avs.Where(av => av != target).SelectMany(anns).ToList();
+                foreach (var m in move)
+                {
+                    var hit = all.Where(an =>
+                    {
+                        var dt = an.GetSpecificAnnotation() as DatumTag;
+                        if (dt != null && string.Equals(dt.GetLabel(), m, StringComparison.OrdinalIgnoreCase)) return true;
+                        if (string.Equals(an.GetName(), m, StringComparison.OrdinalIgnoreCase)) return true;
+                        // part of the text (GTOL-FLAT, Ø20.07…) only from 3 characters: "A" is a datum label
+                        return m.Length >= 3 && AnnoId(an, um).IndexOf(m, StringComparison.OrdinalIgnoreCase) >= 0;
+                    }).ToList();
+                    if (hit.Count == 0) missing.Add(m);
+                    foreach (var h in hit) if (!picked.Contains(h)) picked.Add(h);
+                }
+                if (picked.Count == 0) return Result.Fail("nothing to move: " + string.Join(", ", missing) + " is in no other annotation view (see action views).");
+                // object[] gives RPC_E_SERVERFAULT: the annotations go as dispatch pointers
+                var arr = picked.Select(x => new System.Runtime.InteropServices.DispatchWrapper(x)).ToArray();
+                bool ok = target.MoveAnnotations(arr);
+                doc.ForceRebuild3(false);
+                int idx = avs.IndexOf(target) + 1;
+                var now = anns(target);
+                var movedList = picked.Where(p => now.Any(x => x.GetName() == p.GetName())).ToList();
+                var stayed = picked.Where(p => !movedList.Contains(p)).ToList();
+                const string why = "SOLIDWORKS moves a plane's datum only into a view that shows its face edge-on, and kept diameter dimensions and " +
+                    "cylinder datums in their view in every test (MoveAnnotations answers true and does nothing)";
+                if (movedList.Count == 0) return Result.Fail("nothing moved to annotation view " + idx + " (MoveAnnotations " + ok + "): " + why + ". Pick another view (action views).");
+                sb.Append("moved " + movedList.Count + " of " + picked.Count + " to annotation view " + idx + (std(target) == null ? "" : " ('" + std(target) + "')") + ": "
+                    + string.Join(", ", movedList.Select(p => AnnoId(p, um))));
+                if (stayed.Count > 0) sb.Append("\nNOT moved: " + string.Join(", ", stayed.Select(p => AnnoId(p, um))) + " (" + why + ")");
+                if (missing.Count > 0) sb.Append("\nnot found: " + string.Join(", ", missing));
+                sb.Append("\nThey keep their place in the model: on the drawing they come where SOLIDWORKS projects them; check with sw_view.\n\n");
+            }
+            int k = 0;
+            foreach (var av in avs)
+            {
+                k++;
+                var list = anns(av);
+                var r = (double[])av.GetViewRotation();
+                sb.Append("annotation view " + k + ": looks along " + AxisName(r[2], r[5], r[8]) + (std(av) == null ? "" : " = '" + std(av) + "' view")
+                    + ", " + list.Count + " DimXpert annotation(s)" + (av.IsShown() ? "" : ", hidden") + "\n");
+                foreach (var an in list) sb.Append("  " + AnnoId(an, um) + "\n");
+            }
+            sb.Append("A drawing view takes DimXpert annotations only from the annotation view that looks as it does (a section: as its parent).");
+            return Result.Text(sb.ToString());
+        }
+
+        static DX.DimXpertPart Part(ModelDoc2 doc)
         {
             var cfg = Model.CfgName(doc);
             var mgr = doc.Extension.get_DimXpertManager(cfg, true);
             if (mgr == null) throw new InvalidOperationException("DimXpert is not available for this part (configuration " + cfg + ").");
-            return mgr.DimXpertPart;
+            return (DX.DimXpertPart)mgr.DimXpertPart;
         }
 
         static string Select(ModelDoc2 doc, Dictionary<string, object> a, int min)
@@ -204,18 +349,18 @@ namespace Jeannot
         }
 
         // ------------------------------------------------------------------ list
-        static Result List(ModelDoc2 doc, dynamic dx, double um)
+        static Result List(ModelDoc2 doc, DX.DimXpertPart dx, double um)
         {
             var sb = new StringBuilder();
             var anns = (object[])dx.GetAnnotations() ?? new object[0];
             sb.Append(anns.Length + " DimXpert annotation(s):");
-            foreach (dynamic x in anns)
+            foreach (DX.DimXpertAnnotation x in anns)
             {
-                string line = "\n  " + (string)x.Name + " | " + TypeName(x);
+                string line = "\n  " + x.Name + " | " + TypeName(x);
                 try
                 {
-                    dynamic f = x.Feature;
-                    line += " | " + ((object)f == null ? "NO FEATURE" : (string)f.Name);
+                    var f = x.Feature;
+                    line += " | " + (f == null ? "NO FEATURE" : f.Name);
                 }
                 catch { }
                 var an = x.GetDisplayEntity() as Annotation;
@@ -238,49 +383,20 @@ namespace Jeannot
                 if (!an.IsDimXpert()) continue;
                 var g = an.GetSpecificAnnotation() as Gtol;
                 if (g == null) continue;
-                bool listed = anns.Any(x => { try { return ((dynamic)x).GetDisplayEntity() is Annotation && ((Annotation)((dynamic)x).GetDisplayEntity()).GetName() == an.GetName(); } catch { return false; } });
+                bool listed = anns.Any(x => { try { var de = ((DX.DimXpertAnnotation)x).GetDisplayEntity() as Annotation; return de != null && de.GetName() == an.GetName(); } catch { return false; } });
                 if (!listed) sb.Append("\n  " + an.GetName() + " | frame (grouped) | " + Frame(g) + (an.IsDangling() ? " | DANGLING" : ""));
             }
             sb.Append('\n').Append(Summary(doc));
             return Result.Text(sb.ToString());
         }
 
-        static string TypeName(dynamic x)
+        /// The annotation's type as `list` shows it (English enum name, language neutral): Datum, GeoTol_CircularRunout…
+        static string TypeName(object o)
         {
-            try
-            {
-                int t = System.Convert.ToInt32((object)x.Type);
-                var e = InteropType("swDimXpertAnnotationType_e");
-                var n = e == null ? null : Enum.GetName(e, t);
-                return n == null ? t.ToString() : n.Replace("swDimXpertAnnotationType_", "").Replace("swDimXpert", "");
-            }
+            var x = o as DX.DimXpertAnnotation;
+            if (x == null) return "?";
+            try { return x.Type.ToString().Replace("swDimXpertAnnotationType_", "").Replace("swDimXpert", ""); }
             catch { return "?"; }
-        }
-
-        /// A type of the installed swdimxpert interop (not referenced by the build).
-        static Type InteropType(string name)
-        {
-            foreach (var asm in Interop.Loaded)
-            {
-                var t = asm.GetType("SolidWorks.Interop.swdimxpert." + name, false);
-                if (t != null) return t;
-            }
-            return null;
-        }
-
-        /// Sets a property through the interop interface: the late binder cannot set array-valued properties
-        /// such as DimXpertDimensionOption.FeatureSelectorOptions.
-        static void SetProp(object com, string name, object value)
-        {
-            foreach (var iface in new[] { "IDimXpertDimensionOption", "DimXpertDimensionOption", "IDimXpertAutoDimSchemeOption" })
-            {
-                var t = InteropType(iface);
-                var p = t == null ? null : t.GetProperty(name);
-                if (p == null || !t.IsInstanceOfType(com)) continue;
-                p.SetValue(com, value, null);
-                return;
-            }
-            com.GetType().InvokeMember(name, System.Reflection.BindingFlags.SetProperty, null, com, new[] { value });
         }
 
         static string DimText(DisplayDimension dd, double um)
@@ -323,18 +439,18 @@ namespace Jeannot
         // ------------------------------------------------------------------ limits on dimensions
         /// dims: [{"nominal":44.525 | "name":"Diámetro1@", "limits":[44.45,44.60] | "dev":[-0.075,0.075], "style":"limit|bilateral|symmetric"}]
         /// Values in document units. A nominal matches every DimXpert dimension with that value (±0.0005).
-        static Result Limits(ModelDoc2 doc, dynamic dx, Dictionary<string, object> a, double um)
+        static Result Limits(ModelDoc2 doc, DX.DimXpertPart dx, Dictionary<string, object> a, double um)
         {
             object o;
             var items = a.TryGetValue("dims", out o) ? o as object[] : null;
             if (items == null) return Result.Fail("dims is a list: [{\"nominal\":44.525,\"limits\":[44.45,44.6]}]");
-            var anns = ((object[])dx.GetAnnotations() ?? new object[0]).Cast<dynamic>().ToList();
+            var anns = ((object[])dx.GetAnnotations() ?? new object[0]).Cast<DX.DimXpertAnnotation>().ToList();
             var dims = new List<KeyValuePair<string, DisplayDimension>>();
             foreach (var x in anns)
             {
                 var an = x.GetDisplayEntity() as Annotation;
                 var dd = an == null ? null : an.GetSpecificAnnotation() as DisplayDimension;
-                if (dd != null) dims.Add(new KeyValuePair<string, DisplayDimension>((string)x.Name, dd));
+                if (dd != null) dims.Add(new KeyValuePair<string, DisplayDimension>(x.Name, dd));
             }
             var sb = new StringBuilder();
             foreach (var it in items)
@@ -386,14 +502,14 @@ namespace Jeannot
         /// items: [{"type":"CircularRunout", "not_on":20.065}, {"type":"DistanceBetween","nominal":5.7}, {"name":"Planitud1@"}]
         /// type: a substring of the type `list` shows (English, language neutral); nominal: the dimension's value;
         /// on / not_on: the nominal of a size dimension of the same DimXpert feature (e.g. the runout of the Ø20 bore).
-        static Result Delete(ModelDoc2 doc, dynamic dx, Dictionary<string, object> a, double um)
+        static Result Delete(ModelDoc2 doc, DX.DimXpertPart dx, Dictionary<string, object> a, double um)
         {
             object o;
             var items = a.TryGetValue("items", out o) ? o as object[] : null;
             if (items == null) return Result.Fail("delete needs items: [{\"type\":\"CircularRunout\",\"not_on\":20.065}, {\"type\":\"DistanceBetween\",\"nominal\":5.7}]");
-            var anns = ((object[])dx.GetAnnotations() ?? new object[0]).Cast<dynamic>().ToList();
-            Func<dynamic, string> feat = x => { try { dynamic f = x.Feature; return (object)f == null ? "" : (string)f.Name; } catch { return ""; } };
-            Func<dynamic, Dimension> dimOf = x =>
+            var anns = ((object[])dx.GetAnnotations() ?? new object[0]).Cast<DX.DimXpertAnnotation>().ToList();
+            Func<DX.DimXpertAnnotation, string> feat = x => { try { var f = x.Feature; return f == null ? "" : f.Name; } catch { return ""; } };
+            Func<DX.DimXpertAnnotation, Dimension> dimOf = x =>
             {
                 var an = x.GetDisplayEntity() as Annotation;
                 var dd = an == null ? null : an.GetSpecificAnnotation() as DisplayDimension;
@@ -402,16 +518,16 @@ namespace Jeannot
             Func<object, HashSet<string>> featuresWith = v =>
             {
                 double nom = Len(v, um);
-                return new HashSet<string>((IEnumerable<string>)anns.Where(x => { var d = dimOf(x); return d != null && Math.Abs(d.SystemValue - nom) <= 0.0005 * um; })
-                    .Select(x => (string)feat(x)).ToList());
+                return new HashSet<string>(anns.Where(x => { var d = dimOf(x); return d != null && Math.Abs(d.SystemValue - nom) <= 0.0005 * um; })
+                    .Select(x => feat(x)));
             };
-            var drop = new List<dynamic>();
+            var drop = new List<DX.DimXpertAnnotation>();
             foreach (var it in items)
             {
                 var d = it as Dictionary<string, object>;
                 if (d == null) return Result.Fail("each delete item is an object");
-                IEnumerable<dynamic> hit = anns;
-                if (d.TryGetValue("name", out o)) { var n = Convert.ToString(o, Inv); hit = hit.Where(x => ((string)x.Name).StartsWith(n, StringComparison.OrdinalIgnoreCase)); }
+                IEnumerable<DX.DimXpertAnnotation> hit = anns;
+                if (d.TryGetValue("name", out o)) { var n = Convert.ToString(o, Inv); hit = hit.Where(x => x.Name.StartsWith(n, StringComparison.OrdinalIgnoreCase)); }
                 if (d.TryGetValue("type", out o)) { var t = Convert.ToString(o, Inv); hit = hit.Where(x => TypeName(x).IndexOf(t, StringComparison.OrdinalIgnoreCase) >= 0); }
                 if (d.TryGetValue("nominal", out o)) { double nom = Len(o, um); hit = hit.Where(x => { var dm = dimOf(x); return dm != null && Math.Abs(dm.SystemValue - nom) <= 0.0005 * um; }); }
                 if (d.TryGetValue("on", out o)) { var fs = featuresWith(o); hit = hit.Where(x => fs.Contains(feat(x))); }
@@ -419,7 +535,7 @@ namespace Jeannot
                 if (d.Count == 0) return Result.Fail("an empty delete item would delete everything: use action clean");
                 var l = hit.ToList();
                 if (l.Count == 0) return Result.Fail("nothing matches " + string.Join(", ", d.Select(kv => kv.Key + "=" + Convert.ToString(kv.Value, Inv))) + ": nothing deleted. See action list.");
-                foreach (var x in l) if (!drop.Any(y => (string)y.Name == (string)x.Name)) drop.Add(x);
+                foreach (var x in l) if (!drop.Any(y => y.Name == x.Name)) drop.Add(x);
             }
             var sb = new StringBuilder();
             foreach (var x in drop)

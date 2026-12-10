@@ -822,7 +822,7 @@ namespace Jeannot
 
         /// DimXpert problems that the FeatureManager does not show: annotations that lost their feature or dangle,
         /// features that carry nothing, and features defined twice on the same faces (a repeated auto scheme).
-        /// Late-bound (swdimxpert interop is not referenced by the build). Returns a summary, or null without DimXpert.
+        /// Returns a summary, or null without DimXpert.
         internal static string CheckDimXpert(ModelDoc2 doc, StringBuilder sb)
         {
             try
@@ -830,23 +830,23 @@ namespace Jeannot
                 var cfg = CfgName(doc);
                 var mgr = cfg == null ? null : doc.Extension.get_DimXpertManager(cfg, false);
                 if (mgr == null) return null;
-                dynamic dxp = mgr.DimXpertPart;
+                var dxp = mgr.DimXpertPart as SolidWorks.Interop.swdimxpert.DimXpertPart;
                 if (dxp == null) return null;
                 var anns = (object[])dxp.GetAnnotations() ?? new object[0];
                 var feats = (object[])dxp.GetFeatures() ?? new object[0];
                 if (anns.Length == 0 && feats.Length == 0) return null;
                 var unlinked = new List<string>();
-                foreach (dynamic a in anns) if ((object)a.Feature == null) unlinked.Add((string)a.Name);
+                foreach (SolidWorks.Interop.swdimxpert.DimXpertAnnotation a in anns) if (a.Feature == null) unlinked.Add(a.Name);
                 if (unlinked.Count > 0) sb.Append("DimXpert: ").Append(unlinked.Count).Append(" annotation(s) without a feature (dangling, red arrow in the DimXpert tree): ").Append(string.Join(", ", unlinked.Take(10))).Append('\n');
                 int dangling = ((object[])doc.Extension.GetAnnotations() ?? new object[0]).Cast<Annotation>().Count(x => x.IsDangling());
                 if (dangling > 0) sb.Append(dangling).Append(" DANGLING model annotation(s) (a frame lost its datum or feature: fix or delete it)\n");
                 // GetAppliedFeatures gives the feature a member belongs to (hole → pattern): members are covered by it.
                 var bare = new List<string>();
                 var byFaces = new Dictionary<string, List<string>>();
-                foreach (dynamic ft in feats)
+                foreach (SolidWorks.Interop.swdimxpert.DimXpertFeature ft in feats)
                 {
                     string name = ft.Name;
-                    if ((int)ft.GetAppliedAnnotationCount() == 0 && (int)ft.GetAppliedFeatureCount() == 0) bare.Add(name);
+                    if (ft.GetAppliedAnnotationCount() == 0 && ft.GetAppliedFeatureCount() == 0) bare.Add(name);
                     var faces = ((object[])ft.GetFaces() ?? new object[0]).Cast<Face2>()
                         .Select(fc => { var b = (double[])fc.GetBox(); return string.Join(",", b.Select(x => Math.Round(x * 1e5))) + "/" + Math.Round(fc.GetArea() * 1e8); })
                         .OrderBy(x => x).ToArray();
@@ -998,7 +998,17 @@ namespace Jeannot
             else doc.ViewZoomtofit2();
             doc.GraphicsRedraw2();
             var bmp = Path.Combine(Config.TempDir, "shot_" + Guid.NewGuid().ToString("N") + ".bmp");
-            if (!doc.SaveBMP(bmp, 0, 0)) return null;
+            // Rendered at a fixed width with the window's proportions (same framing as on screen): the picture no longer
+            // depends on the window's size in pixels or on the Windows display scale (both changed the visual regression's
+            // pictures after a restart). Falls back to the window size when the view does not tell its size.
+            int rw = 0, rh = 0;
+            try
+            {
+                var mv = doc.ActiveView as ModelView;
+                if (mv != null && mv.FrameWidth > 50 && mv.FrameHeight > 50) { rw = 2400; rh = (int)Math.Round(2400.0 * mv.FrameHeight / mv.FrameWidth); }
+            }
+            catch { }
+            if (!doc.SaveBMP(bmp, rw, rh) && (rw == 0 || !doc.SaveBMP(bmp, 0, 0))) return null;
             Bitmap result;
             using (var img = new Bitmap(bmp))
             {

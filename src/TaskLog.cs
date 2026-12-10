@@ -17,7 +17,7 @@ namespace Jeannot
         public sealed class Ev
         {
             public DateTime T;          // UTC
-            public string Kind;         // step | tool | note | stop | teach | learn | done
+            public string Kind;         // step | tool | note | stop | teach | learn | manual | done
             public int Step;
             public string Name, Detail;
             public double Secs;
@@ -62,6 +62,22 @@ namespace Jeannot
         }
 
         public static void Event(string kind, string name, string detail, DateTime now) { Add(new Ev { T = now, Kind = kind, Name = name, Detail = detail }); }
+
+        /// Something left for a person to correct by hand (once per text): listed at the top of the report.
+        public static void Manual(string what, string why, DateTime now)
+        {
+            lock (Lock)
+            {
+                if (Events.Any(e => e.Kind == "manual" && e.Name == what)) return;
+                if (Events.Count < MaxEvents) Events.Add(new Ev { T = now, Kind = "manual", Name = what, Detail = why });
+            }
+        }
+
+        /// The corrections left for a person in the current task, in order.
+        public static List<string> ManualItems()
+        {
+            lock (Lock) return Events.Where(e => e.Kind == "manual").Select(e => e.Name + (string.IsNullOrEmpty(e.Detail) ? "" : " (" + e.Detail + ")")).ToList();
+        }
 
         public static void Tool(string name, Dictionary<string, object> args, Result r, DateTime started, DateTime now, int step)
         {
@@ -168,6 +184,7 @@ namespace Jeannot
             var learned = ev.Where(e => e.Kind == "learn").ToList();
             var teach = ev.Where(e => e.Kind == "teach").ToList();
             var stops = ev.Where(e => e.Kind == "stop").ToList();
+            var manual = ev.Where(e => e.Kind == "manual").ToList();
             double toolTime = tools.Sum(e => e.Secs);
 
             var sb = new StringBuilder();
@@ -181,6 +198,7 @@ namespace Jeannot
               .Append("h2{font-size:16px;margin:22px 0 8px}table{border-collapse:collapse;width:100%;background:#fff;border:1px solid #e1e4e8;border-radius:8px;overflow:hidden}")
               .Append("th,td{text-align:left;padding:6px 10px;border-bottom:1px solid #eef0f2;vertical-align:top}th{background:#f0f2f4;font-weight:600;font-size:12px;color:#57606a}th.n{text-align:right}.card.bad b{color:#b42318}")
               .Append("td.n{text-align:right;white-space:nowrap}.err{color:#b42318}.ok{color:#1a7f37}.dim{color:#8b949e}code{font-family:Consolas,monospace;font-size:12.5px}")
+              .Append(".manual{background:#fff8e6;border:1px solid #f0c36d;border-radius:8px;padding:10px 16px;margin-bottom:18px}.manual h2{margin:4px 0 6px;color:#8a6100}.manual ul{margin:4px 0}")
               .Append(".pill{display:inline-block;padding:1px 8px;border-radius:10px;font-size:12px;font-weight:600}.p-ok{background:#dafbe1;color:#1a7f37}.p-stop{background:#fff3cd;color:#8a6100}")
               .Append("</style></head><body><header><h1>").Append(H(title)).Append("</h1><div class=\"sub\">")
               .Append(H(t0.ToLocalTime().ToString("dd/MM/yyyy HH:mm", CultureInfo.InvariantCulture) + " – " + t1.ToLocalTime().ToString("HH:mm", CultureInfo.InvariantCulture)))
@@ -195,7 +213,19 @@ namespace Jeannot
             Card(sb, errors.Count.ToString(CultureInfo.InvariantCulture), L("errores", "errors"), errors.Count > 0);
             Card(sb, notes.Count.ToString(CultureInfo.InvariantCulture), L("diálogos y avisos", "dialogs and notices"));
             Card(sb, learned.Count.ToString(CultureInfo.InvariantCulture), L("recetas aprendidas", "recipes learned"));
-            sb.Append("</div><p class=\"dim\">").Append(H(L(
+            if (manual.Count > 0) Card(sb, manual.Count.ToString(CultureInfo.InvariantCulture), L("correcciones a mano", "corrections by hand"), true);
+            sb.Append("</div>");
+            if (manual.Count > 0)
+            {
+                sb.Append("<div class=\"manual\"><h2>").Append(L("Correcciones que debe revisar o hacer una persona", "Corrections a person should check or make")).Append("</h2><p>")
+                  .Append(H(L("Jeannot no pudo hacerlas solo (la API no lo permite o nadie respondió a tiempo en la ventana). Revisalas en SOLIDWORKS antes de dar el trabajo por terminado.",
+                              "Jeannot could not do these alone (the API does not allow it, or nobody answered in the window in time). Check them in SOLIDWORKS before calling the work finished.")))
+                  .Append("</p><ul>");
+                foreach (var e in manual)
+                    sb.Append("<li>").Append(H(e.Name)).Append(string.IsNullOrEmpty(e.Detail) ? "" : " <span class=\"dim\">— " + H(e.Detail) + "</span>").Append("</li>");
+                sb.Append("</ul></div>");
+            }
+            sb.Append("<p class=\"dim\">").Append(H(L(
                 "Tiempo en herramientas: lo que tardó SOLIDWORKS (u otra herramienta) en responder. Tiempo del agente: el resto, en que el agente lee, piensa y escribe scripts, código o informes entre una llamada y la siguiente.",
                 "Time in tools: how long SOLIDWORKS (or another tool) took to answer. Agent time: the rest, when the agent reads, thinks and writes scripts, code or reports between calls.")))
               .Append("</p>");

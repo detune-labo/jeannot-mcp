@@ -1,6 +1,26 @@
 # Changelog
 
 ## 0.3.0 — unreleased
+- **Corrections by hand are listed, not lost** (user's request 10/12): what Jeannot cannot finish alone goes to a list at
+  the top of the task report and in the answer to `sw_progress done`, for a person to check: dimensions `sw_drawing`
+  found no free place for, a demonstration nobody answered, or anything the agent adds with `sw_progress manual=`.
+  `sw_progress teach` waits 20 s (`teach_start_s`) for the user to react (typing in the window, clicking it, selecting or
+  opening a command in SOLIDWORKS) before leaving the request as a correction by hand; a reaction keeps the full wait.
+- **The cutting line of a section is drawn whole** (user's catch, 11/12): ISO 128-44 / IRAM 4507 draw the cutting plane as
+  a chain line across the view; SOLIDWORKS drew only the two ends unless the drawing's section line style is "standard
+  with connector", which `sw_drawing section` now sets.
+- `sw_view` renders at a fixed size with the window's proportions: pictures no longer change with the SOLIDWORKS window's
+  size or the Windows display scale (found by the visual regression after a restart: every case "changed").
+- `sw_drawing` brings the drawing back to the front after each action: rebuilding a referenced model could leave the
+  part in front, and the next tool acted on it (a part saved as .SLDDRW, a sheet captured as the 3D part).
+- `tests/visual.ps1 -Only a,b` takes a list and fails when it names no case (it said "all cases match" having run none).
+- **`sw_dimxpert views`:** lists the part's annotation views and their DimXpert annotations; `move=[…] to='front'` moves
+  annotations to the annotation view a drawing uses (an annotation in a view the drawing does not use never reaches the
+  sheet: the flange's datum A and flatness were in "top"). `sw_drawing annotations` names what stayed out and gives the call.
+- **Datums on a cylinder:** ISO 5459 puts the datum of a feature of size on its size dimension line; DimXpert does it with
+  the leader type "Dimension", which the API cannot set (InsertDatum with the dimension selected, SetAttachedEntities and
+  the macro recorder were tried). `sw_dimxpert datum` and `scheme` name such datums and give the exact request to ask the
+  user in teach mode.
 - **Visual regression (`tests/visual.ps1`, user's request 9/12):** drawings are built with the tools and their sheets
   compared, picture against picture, with references the user approved (changes drawn in red). Text checks say what
   Jeannot reports; this says what it draws. The disc case ships in `tests/visual-cases.json`; cases on one's own models

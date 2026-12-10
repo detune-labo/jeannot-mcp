@@ -151,9 +151,19 @@ Check "Done button pressed" (Press 0) ""
 Start-Sleep -Milliseconds 500
 $o = Call "sw_docs_search" '{"query":"extrude","n":1}'
 Check "next call carries the [teach] block" ($o -match "\[teach\]") $o
+
+"== teach with no reaction: left as a correction by hand"
+$t0 = Get-Date
+$o = Call "sw_progress" '{"teach":"test: nobody answers","teach_start_s":3}'
+$secs = ((Get-Date) - $t0).TotalSeconds
+Check "no reaction ends the wait after teach_start_s" ($secs -lt 10 -and $o -match "within 3 s" -and $o -match "correction") "$secs s: $o"
+$o = Call "sw_progress" '{"manual":"test: arrange the dimensions"}'
+Check "manual adds a correction by hand" ($o -match "Left for a person" -and $o -match "arrange the dimensions") $o
 $o = Call "sw_progress" '{"done":true}'
+Check "done lists the corrections by hand" ($o -match "Left for a person" -and $o -match "nobody answers" -and $o -match "arrange the dimensions") $o
 Check "done returns the task report" ($o -match "Report for the user: (.+\.html)" -and (Test-Path $Matches[1])) $o
 $report = $Matches[1]
+Check "report lists the corrections by hand" ((Get-Content $report -Raw -Encoding UTF8) -match 'class="manual"[\s\S]*nobody answers[\s\S]*arrange the dimensions') ""
 Check "report goes to JEANNOT_REPORTS" ($report.StartsWith($reports)) $report
 Check "report shows the agent time between calls" ((Get-Content $report -Raw -Encoding UTF8) -match "tiempo del agente|agent time") ""
 Check "copy of the latest report" ((Test-Path (Join-Path $reports "ultimo.html")) -or (Test-Path (Join-Path $reports "latest.html"))) ""

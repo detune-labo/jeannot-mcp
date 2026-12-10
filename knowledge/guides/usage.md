@@ -70,10 +70,18 @@ and what is left, and ask how to continue. Stop is only read between calls, so a
 If the user says to go on, call `sw_progress` with the next `step` (no `task`): the same task resumes, with its log and timing.
 
 **Teach.** `sw_progress {"teach":"Make the counterbore hole on the top face"}` marks the journal, shows the request with a
-note box and Done / I can't buttons, and **waits** (default 600 s, `teach_wait_s`) until the user answers. It returns the API
+note box and Done / I can't buttons, and **waits** until the user answers. The user has 20 s (`teach_start_s`) to react
+(type in the window, click it, select something or open a command in SOLIDWORKS); then the wait goes on up to 600 s
+(`teach_wait_s`). With no answer, or "I can't", the request goes to the **corrections by hand** and the task goes on. It returns the API
 calls SOLIDWORKS recorded and the user's note: reproduce them, verify, and `sw_learn` a recipe. The user can also press
 **Teach** on their own; their demonstration then arrives as a `[teach]` block appended to your next tool result. The journal is
-written in blocks: if nothing was recorded, ask for a recorded macro (`sw_journal macro=`).
+written in blocks: if nothing was recorded, ask for a recorded macro (`sw_journal macro=`). Some edits are never recorded
+(a DimXpert datum's leader type, set in its PropertyManager): there the demonstration is the whole fix, not something to reproduce.
+
+**Corrections by hand.** What Jeannot cannot finish alone is listed at the top of the task report and in the answer to
+`done`: a teach request nobody answered, dimensions `sw_drawing` found no free place for, and anything you add with
+`sw_progress {"manual":"…"}` (for example a datum that should sit on its dimension). Name them in your final summary: a person
+has to check or make them.
 
 ## 1c. Reading a drawing from an image or PDF: `sw_image`
 Before modeling from a picture or a PDF, read it with `sw_image` (it does not need SOLIDWORKS), following recipe/drawing-reading:
@@ -109,6 +117,14 @@ The order matters (recipe/dimxpert-gtol-api-limits); each action ends with the D
    what the scheme made and the drawing does not ask for. `type` is part of the type `list` shows (language neutral),
    `nominal` a dimension's value, `on`/`not_on` the size of the feature it belongs to, `name` the start of its name.
    Nothing matching is refused (nothing deleted).
+8. `action=views`: the part's annotation views, where each looks and the DimXpert annotations in it. A drawing view takes
+   them only from the annotation view that looks as it does, so one in a view the drawing does not use (for example datum A
+   in "top" when the drawing has front + section) never reaches the sheet. `views move=["A","Elemento de detalle3"] to="front"`
+   moves them; `sw_drawing annotations` names what stayed out and gives that call.
+
+A datum on a cylinder (its axis is the datum) must sit on its size dimension line (ISO 5459): DimXpert's leader type
+"Dimension", which the API cannot set. `datum` and `scheme` name such datums with the exact `sw_progress teach=` request
+for the user (recipe/dimxpert-datum-on-dimension).
 
 Frames with other values or datums than the scheme's (e.g. position Ø0.14Ⓜ A CⓂ when the scheme made another) go on the
 drawing: `sw_dimxpert` refuses `gtol` with that explanation.
@@ -319,5 +335,5 @@ its outline; model points are mm in the model's coordinates (mapped through the 
 - `sw_docs_search`: `snippets=true` (a text snippet per hit). `sw_docs_read`: `max` (chars, default 6000). `sw_docs_toc`: `max` (entries).
 - `sw_api_reflect`: `limit` (lines, default 60). `sw_inspect`: `as` (view as an interface), `methods=true`, `limit`.
 - `sw_call`: `as` (interface). `sw_run`: `max` (output chars). `sw_command`: `module` (macro module).
-- `sw_progress`: `teach_wait_s` (seconds to wait for the user, default 600). `sw_mate`: `lock_rotation=true` (concentric).
+- `sw_progress`: `teach_wait_s` (seconds to wait for the user, default 600), `teach_start_s` (seconds to react, default 20). `sw_mate`: `lock_rotation=true` (concentric).
 - `sw_tree`: `limit`. `sw_check`: `limit` (interfering pairs listed, default 20). `sw_view`: `clean=false` keeps sketches/planes visible; on drawings `region=[x1,y1,x2,y2]` (sheet mm) zooms in to read details. `sw_journal`: `lines`, `raw=true`. `sw_learn`: `tags`.

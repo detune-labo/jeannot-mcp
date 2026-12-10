@@ -45,6 +45,7 @@ namespace Jeannot
         static string teachRequest;
         static string teachAnswer;                   // "done" | "cancel"
         static string teachNote;
+        static DateTime teachReact;                  // the user typed in the window or clicked it while a demonstration was asked
         static readonly ManualResetEvent TeachEvent = new ManualResetEvent(false);
         static string reportPath;                    // report of the last finished (or stopped) task
 
@@ -53,7 +54,7 @@ namespace Jeannot
 
         static bool IsOn { get { return Mode != "off" && System.Environment.UserInteractive; } }
         static bool Es { get { return CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "es"; } }
-        static string L(string es, string en) { return Es ? es : en; }
+        internal static string L(string es, string en) { return Es ? es : en; }
 
         // ------------------------------------------------------------------ called by the server
         /// Starts the window thread (hidden until there is something to show). Server mode only.
@@ -128,9 +129,10 @@ namespace Jeannot
         }
 
         // ------------------------------------------------------------------ sw_progress
-        public static Result Update(string newTask, int? newTotal, int? newStep, string newText, double? eta, bool finish, string teach, int teachWait)
+        public static Result Update(string newTask, int? newTotal, int? newStep, string newText, double? eta, bool finish, string teach, int teachWait,
+                                    int teachStart = 0, string manual = null)
         {
-            if (!string.IsNullOrEmpty(teach)) return Teach(teach, teachWait <= 0 ? 600 : teachWait);
+            if (!string.IsNullOrEmpty(teach)) return Teach(teach, teachWait <= 0 ? 600 : teachWait, teachStart <= 0 ? 20 : teachStart);
             var now = DateTime.UtcNow;
             lock (Lock)
             {
@@ -158,6 +160,7 @@ namespace Jeannot
                 }
                 else if (newText != null && !finish) TaskLog.StepText(step, newText);
                 if (newText != null) text = newText;
+                if (!string.IsNullOrWhiteSpace(manual)) TaskLog.Manual(manual.Trim(), null, now);
                 if (finish) { done = true; doneAt = now; if (total > 0) step = total + 1; if (newText == null) text = L("Tarea terminada.", "Task finished."); }
                 lastActivity = now;
             }
@@ -171,7 +174,17 @@ namespace Jeannot
             }
             if (IsOn) Ensure();
             Poke();
-            return Result.Text(finish ? "Progress: done." + (report != null ? " Report for the user: " + report : "") : "Progress: " + Summary());
+            var left = TaskLog.ManualItems();
+            string leftText = left.Count == 0 ? "" : "\nLeft for a person to correct by hand (listed in the report; tell the user):\n  - " + string.Join("\n  - ", left);
+            return Result.Text((finish ? "Progress: done." + (report != null ? " Report for the user: " + report : "") : "Progress: " + Summary())
+                + (finish || !string.IsNullOrWhiteSpace(manual) ? leftText : ""));
+        }
+
+        /// Something Jeannot could not do and a person should check or do by hand: listed at the top of the task report and in
+        /// the answer to sw_progress done (arranging dimensions, a datum's leader, etc.).
+        public static void Manual(string what, string why = null)
+        {
+            TaskLog.Manual(what, why, DateTime.UtcNow);
         }
 
         /// Plain-text state (tests and the tool's answer).
@@ -183,7 +196,9 @@ namespace Jeannot
         }
 
         /// Agent asks the user to demonstrate an action: marks the journal, shows the request and waits for Done / Can't.
-        static Result Teach(string request, int waitSeconds)
+        /// The user has startSeconds to react (type in the window, click it, select something or open a command in
+        /// SOLIDWORKS); then the wait goes on up to waitSeconds. With no answer, the request is left as a correction by hand.
+        static Result Teach(string request, int waitSeconds, int startSeconds = 20)
         {
             if (!IsOn) return Result.Fail("The progress window is off (config \"progress\": \"off\"): ask in the chat, with sw_journal mark=true / since_mark=true.");
             var mark = Model.Journal(0, true, false, false, null);
@@ -196,7 +211,21 @@ namespace Jeannot
             TeachEvent.Reset();
             Ensure();
             Poke();
-            bool answered = TeachEvent.WaitOne(TimeSpan.FromSeconds(waitSeconds));
+            var t0 = DateTime.UtcNow;
+            string sig0 = SwSignature();
+            bool answered = false, reacted = false;
+            while (true)
+            {
+                double el = (DateTime.UtcNow - t0).TotalSeconds;
+                if (el >= (reacted ? waitSeconds : Math.Min(startSeconds, waitSeconds))) break;
+                if (TeachEvent.WaitOne(TimeSpan.FromSeconds(1))) { answered = true; break; }
+                if (!reacted)
+                {
+                    DateTime r; lock (Lock) r = teachReact;
+                    var sig = SwSignature();
+                    reacted = r > t0 || (sig != null && sig != sig0);
+                }
+            }
             string ans, userNote;
             lock (Lock)
             {
@@ -207,11 +236,36 @@ namespace Jeannot
             Poke();
             TaskLog.Event("teach", L("Demostración pedida por el agente: ", "Demonstration asked by the agent: ") + request,
                 ans == "done" ? L("hecha", "done") : ans == "cancel" ? L("el usuario no sabe hacerlo", "the user can't") : L("sin respuesta", "no answer"), DateTime.UtcNow);
-            if (ans == "cancel") return Result.Text("The user cannot do it by hand (pressed \"I don't know how\")." + NoteLine(userNote));
-            if (ans != "done") return Result.Text("No answer from the user after " + waitSeconds + " s; nothing recorded. Ask in the chat.");
+            if (ans == "cancel")
+            {
+                Manual(request, L("el usuario no pudo hacerlo cuando se le pidió", "the user could not do it when asked"));
+                return Result.Text("The user cannot do it by hand (pressed \"I don't know how\"). It is listed in the task report as a correction by hand; go on." + NoteLine(userNote));
+            }
+            if (ans != "done")
+            {
+                Manual(request, reacted ? L("sin respuesta en la ventana", "no answer in the window") : L("nadie respondió en " + startSeconds + " s", "nobody answered within " + startSeconds + " s"));
+                return Result.Text("No answer from the user " + (reacted ? "after " + waitSeconds + " s" : "within " + startSeconds + " s") +
+                    "; nothing recorded. It is listed in the task report as a correction for a person to make by hand: go on with the task and name it in your final summary.");
+            }
             var rec = Model.Journal(80, false, true, false, null);
             return Result.Text("The user did it by hand." + NoteLine(userNote) + "\nRecorded since the request:\n" + string.Join("\n", rec.Texts) +
                 "\nReproduce it through the API, verify, then save it with sw_learn.");
+        }
+
+        /// What the user is doing in SOLIDWORKS (front document, selection, running command): a change means the user reacted.
+        static string SwSignature()
+        {
+            try
+            {
+                if (!Conn.Running) return null;
+                var app = Conn.App;
+                var d = app.ActiveDoc as SolidWorks.Interop.sldworks.ModelDoc2;
+                int cmd; string pm; bool ui;
+                app.GetRunningCommandInfo(out cmd, out pm, out ui);
+                int sel = d == null ? 0 : ((SolidWorks.Interop.sldworks.SelectionMgr)d.SelectionManager).GetSelectedObjectCount2(-1);
+                return (d == null ? "" : d.GetTitle()) + "|" + sel + "|" + cmd + "|" + pm;
+            }
+            catch { return null; }
         }
 
         static string NoteLine(string n) { return string.IsNullOrWhiteSpace(n) ? "" : "\nUser's note: " + n.Trim(); }
@@ -414,6 +468,7 @@ namespace Jeannot
                 Icon = appIcon;
 
                 tNote = new TextBox { Visible = false, BorderStyle = BorderStyle.FixedSingle, BackColor = Color.FromArgb(37, 37, 38), ForeColor = CFg };
+                tNote.TextChanged += (o, e) => { if (tNote.Text.Length > 0) lock (Lock) teachReact = DateTime.UtcNow; };
                 bStop = MakeButton(L("Detener", "Stop"), CBtn, CStopText);
                 bTeach = MakeButton(L("Enseñar", "Teach"), CBtn, CFg);
                 bDone = MakeButton(L("Listo", "Done"), CAccent, Color.White); bDone.Visible = false;
@@ -606,6 +661,7 @@ namespace Jeannot
             protected override void WndProc(ref Message m)
             {
                 const int WM_NCHITTEST = 0x84, WM_MOUSEACTIVATE = 0x21, WM_SIZE = 0x05, WM_DPICHANGED = 0x02E0, WM_EXITSIZEMOVE = 0x232;
+                if (m.Msg == WM_MOUSEACTIVATE && teaching) lock (Lock) teachReact = DateTime.UtcNow;
                 if (m.Msg == WM_MOUSEACTIVATE && !teaching)
                 {
                     // MA_NOACTIVATE: clicks never steal the focus, but a click brings the window in front of the others
