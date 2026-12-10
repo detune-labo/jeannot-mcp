@@ -1,0 +1,18 @@
+[
+  {
+    "name": "disc",
+    "inputs": [],
+    "steps": [
+      ["sw_file", {"action": "new", "kind": "part", "units": "mm"}],
+      ["sw_sketch", {"entities": [{"id": "o", "circle": [0, 0, 30]}, {"id": "i", "circle": [0, 0, 10]}], "relations": [["coincident", "o.center", "origin"]], "dims": [{"of": ["o"], "value": 60}, {"of": ["i"], "value": 20}], "name": "Disc"}],
+      ["sw_call", {"target": "doc/FeatureManager", "method": "FeatureExtrusion3", "select": [{"name": "Disc"}], "args": {"Sd": true, "T1": "swEndCondBlind", "D1": "10mm", "Merge": true, "UseFeatScope": true, "UseAutoSelect": true}}],
+      ["sw_file", {"action": "save", "path": "disc.SLDPRT"}],
+      ["sw_drawing", {"action": "new", "size": "A3", "scale": "1:1", "model": "disc.SLDPRT", "views": [{"view": "front", "at": [250, 170]}]}],
+      ["sw_drawing", {"action": "section", "from": "1", "line": "vertical", "label": "A", "at": [120, 170]}],
+      ["sw_drawing", {"action": "annotations", "source": "model", "dims": [60, 20, 10]}],
+      ["sw_drawing", {"action": "arrange"}],
+      ["sw_drawing", {"action": "centermarks"}],
+      ["sw_drawing", {"action": "note", "text": "NOTAS:\n1. COTAS EN mm.", "at": [25, 60]}]
+    ]
+  }
+]

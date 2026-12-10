@@ -1,6 +1,16 @@
 # Changelog
 
 ## 0.3.0 — unreleased
+- **Visual regression (`tests/visual.ps1`, user's request 9/12):** drawings are built with the tools and their sheets
+  compared, picture against picture, with references the user approved (changes drawn in red). Text checks say what
+  Jeannot reports; this says what it draws. The disc case ships in `tests/visual-cases.json`; cases on one's own models
+  live outside the repository.
+- **`sw_drawing annotations` gives the same drawing every time** (found by the visual regression: 3 runs in 5 differed):
+  model dimensions are inserted into sections before their parent view (inserting into the parent first left the section
+  to be regenerated, and SOLIDWORKS then inserted nothing, without an error); imported annotations are counted only after
+  the views are drawn again (counted before, they read 0 and a second import doubled them); an import that truly brought
+  nothing is tried again after rebuilding the model, and the drawing is made active again. `sw_drawing new` rebuilds a
+  model it had to open, so the views come with its DimXpert annotations.
 - `sw_image` PDF: the cause of the old hang is known (a process that used Windows.Data.Pdf hangs in its teardown, beyond
   even taskkill): the renderer child always ends with TerminateProcess and the server never waits on it without a limit
   (output read with a timeout). A broken PDF is reported; the test checks no renderer process is left behind.

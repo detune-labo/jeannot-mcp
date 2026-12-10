@@ -173,6 +173,9 @@ namespace Jeannot
                 int type = path.EndsWith(".sldasm", StringComparison.OrdinalIgnoreCase) ? (int)swDocumentTypes_e.swDocASSEMBLY : (int)swDocumentTypes_e.swDocPART;
                 model = app.OpenDoc6(path, type, (int)swOpenDocOptions_e.swOpenDocOptions_Silent, "", ref e, ref w) as ModelDoc2;
                 if (model == null) return Result.Fail("could not open " + path + " (error " + e + ")");
+                // a model just opened has not built its DimXpert annotations yet: views made now come without them
+                // (2 runs in 3 in the visual regression)
+                model.ForceRebuild3(false);
                 app.ActivateDoc3(doc.GetTitle(), false, 0, ref e);
             }
             object o;
@@ -573,16 +576,52 @@ namespace Jeannot
             doc.ForceRebuild3(false);     // without a full rebuild the import brings nothing (recipe/drawings)
             var before = views.ToDictionary(v => v.Name, v => v.GetAnnotationCount());
             var oldDims = new HashSet<string>(views.SelectMany(v => Dims(v)).Select(d => ((Annotation)d.GetAnnotation()).GetName() + "@" + ((Annotation)d.GetAnnotation()).Owner));
-            foreach (var v in views)
+            // SOLIDWORKS sometimes inserts nothing into a view that is not drawn yet (a section just made: no error, null),
+            // or brings no DimXpert annotation from a model it has not rebuilt: tried again after drawing the views
+            // and rebuilding the models, at most twice (the visual regression caught it, 3 runs in 5)
+            Func<View, bool> import = v =>
             {
                 doc.ClearSelection2(true);
                 doc.Extension.SelectByID2(v.Name, "DRAWINGVIEW", 0, 0, 0, false, 0, null, 0);
+                bool got;
                 if (source == "model")
-                    dwg.InsertModelAnnotations3((int)swImportModelItemsSource_e.swImportModelItemsFromEntireModel,
-                        (int)swInsertAnnotation_e.swInsertDimensionsMarkedForDrawing, false, false, false, true);
+                {
+                    var ins = dwg.InsertModelAnnotations3((int)swImportModelItemsSource_e.swImportModelItemsFromEntireModel,
+                        (int)swInsertAnnotation_e.swInsertDimensionsMarkedForDrawing, false, false, false, true) as object[];
+                    got = ins != null && ins.Length > 0;
+                }
                 else
+                {
                     v.ImportAnnotations(false, Bool(a, "threads", true), true, false, true);   // true: the DimXpert annotation views (false brings none)
+                    got = true;   // no answer: whether any came is counted on the sheet
+                }
                 doc.ClearSelection2(true);
+                return got;
+            };
+            Func<int> dimXpertOnSheet = () => Views(dwg).Sum(v => ((object[])v.GetAnnotations() ?? new object[0]).Cast<Annotation>().Count(x => x.IsDimXpert()));
+            Func<int> dimXpertInModels = () => views.Select(v => v.ReferencedDocument as ModelDoc2).Where(m => m != null).Distinct()
+                .Sum(m => ((object[])m.Extension.GetAnnotations() ?? new object[0]).Cast<Annotation>().Count(x => x.IsDimXpert()));
+            var dbgImport = Bool(a, "debug", false) ? sb : null;
+            var empty = views.OrderBy(v => v.Type == (int)swDrawingViewTypes_e.swDrawingSectionView ? 0 : 1).Where(v => !import(v)).ToList();
+            if (dbgImport != null) dbgImport.Append("import: empty " + string.Join(", ", empty.Select(v => v.Name)) + "\n");
+            for (int retry = 0; retry < 2; retry++)
+            {
+                Redraw(doc);   // imported annotations are counted only once the views are drawn again (before: 0, and a second import doubled them)
+                bool noneFromModel = source != "model" && dimXpertOnSheet() == 0 && dimXpertInModels() > 0;
+                if (source == "model" ? empty.Count == 0 : !noneFromModel) break;
+                if (noneFromModel)
+                {
+                    foreach (var m in views.Select(v => v.ReferencedDocument as ModelDoc2).Where(m => m != null).Distinct()) m.ForceRebuild3(false);
+                    int ae = 0;
+                    Conn.App.ActivateDoc3(doc.GetTitle(), false, 0, ref ae);   // rebuilding a model can leave it the active window
+                    empty = views.ToList();
+                }
+                // SOLIDWORKS finishes the previous insertion on its own time: a moment, then again
+                System.Threading.Thread.Sleep(500 * (retry + 1));
+                Redraw(doc);
+                doc.ForceRebuild3(false);
+                empty = empty.Where(v => !import(v)).ToList();
+                if (dbgImport != null) dbgImport.Append("import retry " + (retry + 1) + ": still empty " + string.Join(", ", empty.Select(v => v.Name)) + "\n");
             }
             // the imported annotations only show up after the views are drawn again (counted right away: 0)
             Redraw(doc);
