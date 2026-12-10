@@ -1,6 +1,10 @@
 # Changelog
 
 ## 0.3.0 — unreleased
+- **`sw_drawing arrange` makes room (user's review, 9/12):** a view the arranged dimensions run into is moved away
+  (8 mm clear, never off the sheet: what it cannot take, the dimensioned view takes the other way; an aligned view that
+  followed is put back); the view's label (SECCIÓN A-A) goes below its dimensions, and when that would land on the title
+  block or off the sheet the views' row is raised.
 - **`sw_drawing section replace=` (user's criterion, 9/12):** a view with several dimensions on hidden faces is replaced
   by a section looking the same way, in its place, with the annotations arranged (the view for the cutting line
   leaves room for the diameters); the hidden check waits for SOLIDWORKS to

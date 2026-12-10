@@ -497,8 +497,139 @@ namespace Jeannot
                 sb.Append(v.Name + ": " + n + " dimension(s) " + (ok ? "arranged" : "NOT arranged") + "\n");
             }
             Redraw(doc);
+            foreach (var v in ViewsArg(dwg, a)) sb.Append(Separate(doc, dwg, v));
+            foreach (var v in ViewsArg(dwg, a)) sb.Append(LabelBelow(doc, v));
             sb.Append(Overlaps(dwg));
             return Result.Text(sb.Length == 0 ? "no dimensions" : sb.ToString().TrimEnd());
+        }
+
+        /// The view's label (SECCIÓN A-A: the view's note with no text of its own) moved below its lowest dimension when
+        /// the arranged dimensions cover it. Dimension extents from their display data (lines: 4 header values, then
+        /// x1 y1 z1 x2 y2 z2 in sheet metres; texts: x y z).
+        static string LabelBelow(ModelDoc2 doc, View v)
+        {
+            Note label = null;
+            double minY = double.MaxValue;
+            foreach (Annotation an in (object[])v.GetAnnotations() ?? new object[0])
+            {
+                if (an == null) continue;
+                var n = an.GetSpecificAnnotation() as Note;
+                if (n != null) { if (label == null && (n.GetText() ?? "").Trim() == "") label = n; continue; }
+                if (an.GetType() != (int)swAnnotationType_e.swDisplayDimension) continue;
+                var dd = an.GetDisplayData() as DisplayData;
+                if (dd == null) continue;
+                for (int i = 0; i < dd.GetLineCount(); i++)
+                {
+                    var l = dd.GetLineAtIndex3(i) as double[];
+                    if (l == null || l.Length < 10) continue;
+                    if (Math.Abs(l[4]) + Math.Abs(l[5]) > 1e-6) minY = Math.Min(minY, l[5]);
+                    if (Math.Abs(l[7]) + Math.Abs(l[8]) > 1e-6) minY = Math.Min(minY, l[8]);
+                }
+                for (int i = 0; i < dd.GetTextCount(); i++)
+                {
+                    var p = dd.GetTextPositionAtIndex(i) as double[];
+                    if (p != null && p.Length >= 2 && Math.Abs(p[0]) + Math.Abs(p[1]) > 1e-6) minY = Math.Min(minY, p[1] - 0.004);   // below the text's baseline
+                }
+            }
+            if (label == null || minY == double.MaxValue) return "";
+            var e = label.GetExtent() as double[];
+            if (e == null) return "";
+            var la = (Annotation)label.GetAnnotation();
+            var pos = (double[])la.GetPosition();
+            double dy = Math.Max(0, e[4] - (minY - 0.004));   // 0: already below the dimensions (still checked below)
+            if (dy < 0.0005) dy = 0;                              // tenths of a millimetre: leave it
+            double need = Math.Max(0, 0.01 - (e[1] - dy));   // metres the view must go up for the label to fit
+            // nor on the title block: the sheet format's texts under the label's new place
+            var sheetView = ((DrawingDoc)doc).GetFirstView() as View;
+            foreach (Annotation fa in (object[])(sheetView == null ? null : sheetView.GetAnnotations()) ?? new object[0])
+            {
+                if (fa == null || fa.OwnerType != (int)swAnnotationOwner_e.swAnnotationOwner_DrawingTemplate) continue;
+                var fn = fa.GetSpecificAnnotation() as Note;
+                var fe = fn == null ? null : fn.GetExtent() as double[];
+                if (fe == null || fe[3] < e[0] || fe[0] > e[3]) continue;
+                if (fe[4] > e[1] - dy && fe[1] < e[4] - dy) need = Math.Max(need, fe[4] + 0.003 - (e[1] - dy));
+            }
+            string raised = "";
+            if (need > 0)
+            {
+                raised = RaiseRow((DrawingDoc)doc, v, need * 1000);
+                pos = (double[])la.GetPosition();   // the label went up with the view
+            }
+            if (dy == 0 && raised == "") return "";
+            la.SetPosition2(pos[0], pos[1] - dy, pos.Length > 2 ? pos[2] : 0);
+            Redraw(doc);
+            return raised + (dy > 0 ? v.Name + ": label moved down " + F(dy * 1000) + " mm, below the dimensions\n" : "");
+        }
+
+        /// The views on the same row as v (aligned ones share it) moved up by mm, so the alignment stays.
+        static string RaiseRow(DrawingDoc dwg, View v, double mm)
+        {
+            double y = Centre(v)[1];
+            var row = Views(dwg).Where(x => Math.Abs(Centre(x)[1] - y) < 0.5).ToList();
+            foreach (var x in row) { var c = Centre(x); MoveTo(x, c[0], c[1] + mm); }
+            ((ModelDoc2)dwg).EditRebuild3();
+            return "raised " + string.Join(", ", row.Select(x => "'" + x.Name + "'")) + " by " + F(mm) + " mm to make room below\n";
+        }
+
+        /// The sheet box [x1,y1,x2,y2] (m) of a view's dimensions, from their display data (null without dimensions).
+        static double[] DimsBox(View v)
+        {
+            double x1 = double.MaxValue, y1 = double.MaxValue, x2 = double.MinValue, y2 = double.MinValue;
+            Action<double, double> add = (x, y) => { if (Math.Abs(x) + Math.Abs(y) < 1e-6) return; x1 = Math.Min(x1, x); y1 = Math.Min(y1, y); x2 = Math.Max(x2, x); y2 = Math.Max(y2, y); };
+            foreach (Annotation an in (object[])v.GetAnnotations() ?? new object[0])
+            {
+                if (an == null || an.GetType() != (int)swAnnotationType_e.swDisplayDimension) continue;
+                var dd = an.GetDisplayData() as DisplayData;
+                if (dd == null) continue;
+                for (int i = 0; i < dd.GetLineCount(); i++)
+                {
+                    var l = dd.GetLineAtIndex3(i) as double[];
+                    if (l == null || l.Length < 10) continue;
+                    add(l[4], l[5]); add(l[7], l[8]);
+                }
+                for (int i = 0; i < dd.GetTextCount(); i++)
+                {
+                    var p = dd.GetTextPositionAtIndex(i) as double[];
+                    if (p != null && p.Length >= 2) add(p[0], p[1]);
+                }
+            }
+            return x1 == double.MaxValue ? null : new[] { x1, y1, x2, y2 };
+        }
+
+        /// Other views that v's dimensions run into are moved away from v (sideways on its row, else up or down) by the
+        /// overlap and 8 mm.
+        static string Separate(ModelDoc2 doc, DrawingDoc dwg, View v)
+        {
+            var b = DimsBox(v);
+            if (b == null) return "";
+            var sb = new StringBuilder();
+            var vc = Centre(v);
+            foreach (var o in Views(dwg).Where(x => x.Name != v.Name))
+            {
+                var ol = Outline(o);   // mm
+                double bx1 = b[0] * 1000, by1 = b[1] * 1000, bx2 = b[2] * 1000, by2 = b[3] * 1000;
+                if (ol[2] < bx1 || ol[0] > bx2 || ol[3] < by1 || ol[1] > by2) continue;
+                var oc = Centre(o);
+                double dx = 0, dy = 0;
+                if (Math.Abs(oc[1] - vc[1]) < 0.5 || Math.Abs(oc[0] - vc[0]) > Math.Abs(oc[1] - vc[1]))
+                    dx = oc[0] < vc[0] ? -(ol[2] - bx1 + 8) : (bx2 - ol[0] + 8);
+                else
+                    dy = oc[1] < vc[1] ? -(ol[3] - by1 + 8) : (by2 - ol[1] + 8);
+                // never off the sheet (10 mm margin): what the other view cannot take, this view takes the other way
+                var sz = SheetSize(dwg);
+                double cdx = Math.Max(10 - ol[0], Math.Min(sz[0] - 10 - ol[2], dx));
+                double cdy = Math.Max(10 - ol[1], Math.Min(sz[1] - 10 - ol[3], dy));
+                double rx = dx - cdx, ry = dy - cdy;
+                MoveTo(o, oc[0] + cdx, oc[1] + cdy);
+                // a view aligned to the one moved follows it: put it back, less what it has to take itself
+                var nc = Centre(v);
+                double tx = vc[0] - rx, ty = vc[1] - ry;
+                if (Math.Abs(nc[0] - tx) > 0.01 || Math.Abs(nc[1] - ty) > 0.01) { MoveTo(v, tx, ty); doc.EditRebuild3(); vc = Centre(v); b = DimsBox(v) ?? b; }
+                sb.Append("moved '" + o.Name + "' " + F(Math.Abs(cdx + cdy)) + " mm away from the dimensions of '" + v.Name + "'"
+                    + (Math.Abs(rx + ry) > 0.01 ? ", and '" + v.Name + "' " + F(Math.Abs(rx + ry)) + " mm the other way (the sheet edge)" : "") + "\n");
+            }
+            if (sb.Length > 0) doc.EditRebuild3();
+            return sb.ToString();
         }
 
         static Result CenterMarks(ModelDoc2 doc, DrawingDoc dwg, Dictionary<string, object> a)

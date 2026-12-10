@@ -187,7 +187,9 @@ its outline; model points are mm in the model's coordinates (mapped through the 
    drawn across the whole parent view through that model point. `nohatch view=2 components=["Eje","ISO 4014"]` (or
    `all:true`) removes the hatch of shafts, keys, fasteners and bearings; a later scale change hatches them again.
 4. `annotations` (all views, or `view=`): DimXpert annotations of the model (`source=model`: the model dimensions marked
-   for the drawing), then `arrange` (SOLIDWORKS' auto arrange of each view's dimensions, `gap=` mm) and `centermarks`.
+   for the drawing), then `arrange` (SOLIDWORKS' auto arrange of each view's dimensions, `gap=` mm; then views the dimensions run into are
+   moved 8 mm clear, never off the sheet, and the view's label goes below its dimensions, raising the row if the title block
+   is in the way) and `centermarks`.
    - A DimXpert annotation only comes into a drawing view that looks at the part as its annotation view does. A
      section takes them only on **one side** of its parent: on a turned part (Brida), the section of the view along the
      axis placed to its **left** (first angle) brought 19 annotations and placed to its right none, although both
