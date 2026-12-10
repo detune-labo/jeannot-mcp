@@ -1,6 +1,9 @@
 # Changelog
 
 ## 0.3.0 — unreleased
+- **`sw_drawing section` line in the right place:** the cutting line was drawn from the model origin at the view's
+  scale, but a view's sketch starts at the view's position in sheet units; a horizontal section of the Brida (origin on
+  face A) missed the part, came out unhatched and broke the sheet. A section with nothing hatched now says why.
 - **`sw_drawing arrange` makes room (user's review, 9/12):** a view the arranged dimensions run into is moved away
   (8 mm clear, never off the sheet: what it cannot take, the dimensioned view takes the other way; an aligned view that
   followed is put back); the view's label (SECCIÓN A-A) goes below its dimensions, and when that would land on the title

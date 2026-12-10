@@ -285,8 +285,10 @@ namespace Jeannot
             var p = ToSheet(parent, through);
             var o = ToSheet(parent, new double[] { 0, 0, 0 });
             var ol = Outline(parent);
-            // the view's sketch: model units, from the model origin, along the view's axes (verified)
-            Func<double, double> sx = x => (x - o[0]) / s, sy = y => (y - o[1]) / s;
+            // the view's sketch: its own transform from the sheet (verified: its origin is the view's Position, not the
+            // model origin, and its unit is the sheet's; the two coincide only for a part centred on its origin)
+            var skT = (double[])((MathTransform)((Sketch)parent.GetSketch()).ModelToSketchTransform).ArrayData;
+            Func<double, double> sx = x => (x / 1000 * skT[0] * skT[12] + skT[9]) * 1000, sy = y => (y / 1000 * skT[4] * skT[12] + skT[10]) * 1000;
             double x1, y1, x2, y2;
             if (vertical) { x1 = x2 = sx(p[0]); y1 = sy(ol[1] - 5); y2 = sy(ol[3] + 5); }
             else { y1 = y2 = sy(p[1]); x1 = sx(ol[0] - 5); x2 = sx(ol[2] + 5); }
@@ -322,7 +324,9 @@ namespace Jeannot
             MoveTo(v, at[0], at[1]);
             doc.EditRebuild3();
             int hatches = ((object[])v.GetFaceHatches() ?? new object[0]).Length;
-            return Result.Text("section " + label + "-" + label + ": " + Describe(v) + ", " + hatches + " hatched face(s), " + hlSec + "\n" + Overlaps(dwg));
+            return Result.Text("section " + label + "-" + label + ": " + Describe(v) + ", " + hatches + " hatched face(s), " + hlSec + "\n"
+                + (hatches == 0 ? "WARNING nothing hatched: the cutting line runs along a face or misses the material; give through=[x,y,z] (model mm) inside it\n" : "")
+                + Overlaps(dwg));
         }
 
         static Result NoHatch(ModelDoc2 doc, DrawingDoc dwg, Dictionary<string, object> a)

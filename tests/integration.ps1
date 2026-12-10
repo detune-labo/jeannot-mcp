@@ -315,6 +315,9 @@ $o = Tool "sw_drawing" '{"action":"black"}'
 Check "annotations in black" ($o -match "\d+ annotation\(s\) set to black") $o
 $o = Tool "sw_drawing" '{"action":"list"}'
 Check "list: two views, nothing overlapping" ($o -match "1\. '" -and $o -match "2\. '" -and $o -notmatch "overlap|off the sheet") $o
+# the view's sketch has its origin at the view's position, not at the model origin (here the disc's bottom face)
+$o = Tool "sw_drawing" '{"action":"section","from":1,"line":"horizontal","through":[0,0,5],"label":"C","at":[330,60]}'
+Check "horizontal section through a point off the model origin cuts the part" ($o -match "section C-C" -and $o -match "[1-9]\d* hatched" -and $o -notmatch "nothing hatched") $o
 $o = Tool "sw_drawing" '{"action":"section","replace":1,"label":"B"}'
 Check "a view replaced by a section looking the same way, in its place" ($o -match "replaced '.+' by 'Vista de secci.n B-B' \(looks along \+X\)" -and $o -notmatch "NOT deleted") $o
 $o = Tool "sw_drawing" '{"action":"sheet"}'
