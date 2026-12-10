@@ -342,6 +342,10 @@ namespace Jeannot
                     .Select(f => f.Name).ToList();
                 var fpm = doc.Extension.get_CustomPropertyManager("");
                 fpm.Add3(MasterProperty, (int)swCustomInfoType_e.swCustomInfoText, Path.GetFileName(master), (int)swCustomPropertyAddOption_e.swCustomPropertyReplaceValue);
+                // a copy is no longer a Toolbox part: IsFastener keeps it uncut in drawing sections (ISO 128-44: fasteners,
+                // keys and pins are not cut lengthwise); bearings, gears and the like are cut
+                if (System.Text.RegularExpressions.Regex.IsMatch(master, @"bolt|screw|nut|washer|\bpins?\b|dowel|key|rivet|retaining", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+                    fpm.Add3("IsFastener", (int)swCustomInfoType_e.swCustomInfoText, "1", (int)swCustomPropertyAddOption_e.swCustomPropertyReplaceValue);
                 if (inherited.Count > 0)
                     fpm.Add3(MasterSketchesProperty, (int)swCustomInfoType_e.swCustomInfoText, string.Join(";", inherited), (int)swCustomPropertyAddOption_e.swCustomPropertyReplaceValue);
             }

@@ -308,7 +308,9 @@ namespace Jeannot
             var at = Point(a, "at") ?? (vertical ? new[] { pc[0] + pw + 20, pc[1] } : new[] { pc[0], pc[1] - ph - 20 });
             int opt = Bool(a, "flip", false) ? (int)swCreateSectionViewAtOptions_e.swCreateSectionView_ChangeDirection : 0;
             string label = Str(a, "label") ?? "A";
-            var v = dwg.CreateSectionViewAt5(at[0] / 1000, at[1] / 1000, 0, label, opt, null, 0);
+            bool asm = parent.ReferencedDocument is AssemblyDoc;
+            // an assembly section given no array of excluded components comes out uncut (verified): give an empty one
+            var v = dwg.CreateSectionViewAt5(at[0] / 1000, at[1] / 1000, 0, label, opt, asm ? new object[0] : null, 0);
             if (v == null)
             {
                 doc.ClearSelection2(true); ln.Select4(false, null); doc.Extension.DeleteSelection2(0);
@@ -323,10 +325,92 @@ namespace Jeannot
             doc.EditRebuild3();
             MoveTo(v, at[0], at[1]);
             doc.EditRebuild3();
+            dwg.EditSheet();
+            var dsec = (DrSection)v.GetSection();
+            string labelNote = SectionLabelName(doc);
+            string scope = asm ? SectionScope(doc, parent, dsec, a) : "";
+            string side = ArrowSide(doc, dwg, v, dsec, a.ContainsKey("flip") || Bool(a, "keepdir", false));
+            doc.EditRebuild3();
+            if (side.Length > 0 && !side.StartsWith("WARNING")) { MoveTo(v, at[0], at[1]); doc.EditRebuild3(); }   // the reversed view is drawn off its place
+            Redraw(doc);
             int hatches = ((object[])v.GetFaceHatches() ?? new object[0]).Length;
             return Result.Text("section " + label + "-" + label + ": " + Describe(v) + ", " + hatches + " hatched face(s), " + hlSec + "\n"
-                + (hatches == 0 ? "WARNING nothing hatched: the cutting line runs along a face or misses the material; give through=[x,y,z] (model mm) inside it\n" : "")
+                + scope + side + labelNote
+                + (hatches == 0 && !asm ? "WARNING nothing hatched: the cutting line runs along a face or misses the material; give through=[x,y,z] (model mm) inside it\n" : "")
                 + Overlaps(dwg));
+        }
+
+        /// Section scope (ISO 128-44 §4, IRAM 4507): fasteners, shafts, keys, pins, spokes and ribs are not cut lengthwise.
+        /// Fasteners (Toolbox parts or custom property IsFastener=1) are left out by ExcludeFasteners; other components by
+        /// exclude=[names]. Adjacent parts get different hatching (auto hatch). SetExcludedComponents takes the parent
+        /// view's components as a DispatchWrapper[] (an object[] of the same is refused), and the view is drawn again only after one of its own settings changes.
+        static string SectionScope(ModelDoc2 doc, View parent, DrSection sec, Dictionary<string, object> a)
+        {
+            object o;
+            var names = a.TryGetValue("exclude", out o) && o is object[] ? ((object[])o).Select(x => Convert.ToString(x, Inv)).Where(x => !string.IsNullOrEmpty(x)).ToList() : new List<string>();
+            var sb = new StringBuilder();
+            var hits = new List<Component2>();
+            var root = parent.RootDrawingComponent;
+            foreach (DrawingComponent dc in root == null ? new object[0] : (object[])root.GetChildren() ?? new object[0])
+            {
+                var c = dc.Component;
+                if (c == null) continue;
+                string n = c.Name2.Split('/').Last();
+                if (names.Any(x => n.IndexOf(x, StringComparison.OrdinalIgnoreCase) >= 0)) hits.Add(c);
+            }
+            if (hits.Count > 0 && !sec.SetExcludedComponents(hits.Select(c => new System.Runtime.InteropServices.DispatchWrapper(c)).ToArray()))
+                sb.Append("WARNING the components to leave uncut were not accepted\n");
+            var missing = names.Where(x => !hits.Any(c => c.Name2.Split('/').Last().IndexOf(x, StringComparison.OrdinalIgnoreCase) >= 0)).ToList();
+            if (missing.Count > 0) sb.Append("WARNING no top-level component matches: " + string.Join(", ", missing) + "\n");
+            bool fast = Bool(a, "fasteners", true);
+            sec.SetAutoHatch(Bool(a, "autohatch", true));
+            sec.ExcludeFasteners = !fast; doc.EditRebuild3();
+            sec.ExcludeFasteners = fast; doc.EditRebuild3();
+            var ex = (object[])sec.GetExcludedComponents() ?? new object[0];
+            sb.Append("not cut: " + (fast ? "fasteners (Toolbox or IsFastener=1)" : "no fasteners")
+                + (ex.Length > 0 ? ", " + string.Join(", ", ex.Cast<Component2>().Select(c => c.Name2.Split('/').Last())) : "")
+                + "; adjacent parts hatched differently\n");
+            if (names.Count == 0)
+                sb.Append("  ISO 128-44 / IRAM: shafts, keys, pins and spokes are not cut lengthwise either: exclude=['Shaft','Key'] (names or parts of names)\n");
+            return sb.ToString();
+        }
+
+        /// First angle (ISO-E): a section lies on the side its arrows point to, like any view; third angle: the other side.
+        /// GetArrowInfo gives each arrow as tail point then head point (the head touches the cutting line).
+        static string ArrowSide(ModelDoc2 doc, DrawingDoc dwg, View v, DrSection sec, bool keep)
+        {
+            var ai = (double[])sec.GetArrowInfo();
+            if (ai == null || ai.Length < 6) return "";
+            bool first = ((double[])((Sheet)dwg.GetCurrentSheet()).GetProperties2())[4] != 0;
+            var c = Centre(v);
+            double dx = ai[3] - ai[0], dy = ai[4] - ai[1];
+            double d = dx * (c[0] / 1000 - ai[3]) + dy * (c[1] / 1000 - ai[4]);
+            if (first ? d >= 0 : d <= 0) return "";
+            if (keep)
+                return "WARNING the arrows point " + (first ? "away from" : "to") + " the section: in " + (first ? "first" : "third")
+                    + " angle the section goes on the side the arrows point " + (first ? "to" : "away from") + "; move it there or leave out flip\n";
+            sec.SetReversedCutDirection(!sec.GetReversedCutDirection());
+            doc.EditRebuild3();
+            return "cutting direction set so the arrows point " + (first ? "to the section (first angle)" : "away from the section (third angle)") + "\n";
+        }
+
+        /// IRAM 4507: the view of what is left after cutting is a "corte" (a "sección" is only the cut figure): a Spanish
+        /// SOLIDWORKS labels it SECCIÓN A-A, so the drawing's section label name becomes CORTE.
+        static string SectionLabelName(ModelDoc2 doc)
+        {
+            try
+            {
+                if (!(Conn.App.GetCurrentLanguage() ?? "").StartsWith("span", StringComparison.OrdinalIgnoreCase)) return "";
+                var ext = doc.Extension;
+                int opt = (int)swUserPreferenceOption_e.swDetailingSectionView;
+                if (ext.GetUserPreferenceInteger((int)swUserPreferenceIntegerValue_e.swDetailingSectionViewLabels_Name, 0) == (int)swDetailingViewLabelsName_e.swDetailingViewLabelsName_custom
+                    && ext.GetUserPreferenceString((int)swUserPreferenceStringValue_e.swDetailingSectionViewLabels_CustomName, opt) == "CORTE") return "";
+                ext.SetUserPreferenceToggle((int)swUserPreferenceToggle_e.swDetailingSectionViewLabels_PerStandard, 0, false);
+                ext.SetUserPreferenceInteger((int)swUserPreferenceIntegerValue_e.swDetailingSectionViewLabels_Name, 0, (int)swDetailingViewLabelsName_e.swDetailingViewLabelsName_custom);
+                ext.SetUserPreferenceString((int)swUserPreferenceStringValue_e.swDetailingSectionViewLabels_CustomName, opt, "CORTE");
+                return "section labels read CORTE A-A (IRAM 4507)\n";
+            }
+            catch { return ""; }
         }
 
         static Result NoHatch(ModelDoc2 doc, DrawingDoc dwg, Dictionary<string, object> a)
@@ -1084,6 +1168,7 @@ namespace Jeannot
             args["from"] = parent.Name;
             args["line"] = vertical ? "vertical" : "horizontal";
             args["at"] = new object[] { tc[0], tc[1] };
+            args["keepdir"] = true;   // the direction is the replaced view's: the arrow side is only checked
             var before = new HashSet<string>(Views(dwg).Select(v => v.Name));
             var r = Section(doc, dwg, args);
             if (r.IsError) return r;

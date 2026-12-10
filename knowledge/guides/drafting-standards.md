@@ -14,6 +14,33 @@ check the edition your organization uses. Notas para Argentina: las normas IRAM 
 - Preferred scales 1:1, 1:2, 1:5, 1:10… and 2:1, 5:1… (ISO 5455; IRAM 4505) [S6]. Sheet sizes A-series (ISO 5457; IRAM 4504).
 - Title block (ISO 7200; IRAM 4508): part name, number, material, scale, projection, author, date, revision, general tolerance.
 
+## Sections and cuts (ISO 128-44 / 128-50, now ISO 128-3:2022; IRAM 4507 cortes, 4509 rayados) [S2][S7][S8]
+Keywords / ES: corte, sección, rayado, plano de corte, alcance de sección, medio corte, corte parcial, no se cortan.
+- **Names.** IRAM 4507: a *corte* is the view of what is left after cutting; a *sección* is only the figure on the cutting
+  plane. The view is labelled **"CORTE A-A"** (a Spanish SOLIDWORKS writes "SECCIÓN A-A": Jeannot's `section` sets the
+  drawing's label name to CORTE). Every section carries its name wherever it lies on the sheet.
+- **Cutting line.** Long-dash dotted narrow line (ISO 04.1, IRAM 4502 type G) with **wide ends**, arrows at the ends giving the
+  direction of sight, capital letters at the ends in reading position. On a symmetric part cut on its axis, the ends alone
+  (wide stroke, arrow, letter) are enough. Stepped cut: a letter at every bend, alphabetical, last = first (C-D-E-C); the
+  section does not show the bends. A cut on an obvious plane of symmetry may go without designation.
+- **Placement.** Like any view: first angle (ISO-E) puts the section on the side the arrows **point to**; third angle the other
+  side. It may go elsewhere on the sheet if space requires, always named.
+- **No hidden edges in a section, ever.** Half sections (half view, half section, for symmetric/turned parts) omit them too,
+  unless they are needed to dimension.
+- **Not cut lengthwise** (drawn whole even when the plane runs through them): fasteners (bolts, screws, nuts, washers, rivets,
+  pins, keys), solid shafts, spokes and arms of wheels, ribs, webs and fins when the plane is parallel to their larger face.
+  Cut across (plane at right angles to the axis) they are hatched. In SOLIDWORKS: **section scope** — in assemblies exclude
+  components (and fasteners: Toolbox or custom property `IsFastener=1`); in parts exclude rib features.
+- **Hatching (IRAM 4509 / ISO 128-50).** Thin continuous lines (IRAM type B), equally spaced, at 45° to the main axis or outline;
+  adjacent parts with different direction or spacing, never meeting in arrows; very thin areas solid black; very large areas
+  hatched along the outline only. The same part keeps the same hatching in every section. Pattern by material (metals: plain
+  lines; ISO 128-50 has the others).
+- **Other cuts.** Regularly spaced features of a turned part (holes on a pitch circle) may be rotated into the cutting plane
+  without saying so. Local (partial) cut bounded by a freehand break line. Revolved and removed sections; removed ones near the
+  view joined by a 04.1 line. Successive sections may leave out what lies behind the plane.
+- Jeannot: `sw_drawing section` applies the label, the arrow side and the section scope (`exclude=`, `fasteners`), and auto
+  hatching for assemblies; ribs and half or local sections are not automated yet.
+
 ## Dimensioning (ISO 129-1:2018; IRAM 4513; ASME Y14.5 in the US) [S3]
 - Every feature dimensioned once, no redundant (closed) chains; dimension functional features from their datum/functional references.
 - Dimension in the view where the shape is most clearly seen; avoid dimensioning to hidden lines.
@@ -46,3 +73,6 @@ title block complete, scale and projection symbol, BOM and balloons for assembli
 - [S5] ISO/TC 10 Technical product documentation catalogue: https://www.iso.org/committee/45986/x/catalogue/
 - [S6] UTN FRH, normas IRAM de dibujo (4501 método, 4502 líneas, 4504 formatos, 4505 escalas, 4508 rótulo): https://frh.cvg.utn.edu.ar/mod/resource/view.php?id=73286 ·
   UNSJ, acotación y escalas (IRAM 4513): https://sistemasycad.fi.unsj.edu.ar/wp-content/uploads/04-Unidad-IV-ACOTACIÓN-Y-ESCALAS.pdf
+- [S7] ISO 128-44:2001 sections on mechanical engineering drawings (published as IS 10714-44:2006): §4 general (ribs, fasteners,
+  shafts and spokes not cut lengthwise), §5 cutting planes, §6 removed sections, §8 successive sections
+- [S8] UNSJ, Unidad VII "Cortes y secciones" (IRAM 4507, 4509, 4502): https://sistemasycad.fi.unsj.edu.ar/wp-content/uploads/07-Unidad-VII-CORTES.pdf

@@ -184,8 +184,14 @@ its outline; model points are mm in the model's coordinates (mapped through the 
    `list` (sheet, views with type, model, scale, centre, size, the model origin on the sheet, the direction the view
    looks along, annotation count).
 3. `section from=1 through=[0,0,0] line=vertical|horizontal label=A at=[x,y]` (`flip:true`, `scale=`): the cutting line is
-   drawn across the whole parent view through that model point. `nohatch view=2 components=["Eje","ISO 4014"]` (or
-   `all:true`) removes the hatch of shafts, keys, fasteners and bearings; a later scale change hatches them again.
+   drawn across the whole parent view through that model point. Conventions applied (guide/drafting-standards, "Sections"):
+   the label reads CORTE A-A in a Spanish SOLIDWORKS (IRAM 4507); the cutting direction is set so the arrows point to the
+   section in first angle (away from it in third); with `flip` given, or in `replace`, it only warns. In an assembly the
+   **section scope** leaves whole what is not cut lengthwise: fasteners by default (Toolbox parts and parts with custom
+   property `IsFastener=1`, which `sw_toolbox make` sets on bolts, nuts, washers, pins and keys; `fasteners:false` cuts them)
+   and `exclude=["Eje","Chaveta"]` (top-level component names or parts of names), with auto hatching so adjacent parts differ
+   (`autohatch:false`). `nohatch view=2 components=[...]` (or `all:true`) only removes the hatch of a part that stays cut; a
+   later scale change hatches it again.
 4. `annotations` (all views, or `view=`): DimXpert annotations of the model (`source=model`: the model dimensions marked
    for the drawing), then `arrange` (SOLIDWORKS' auto arrange of each view's dimensions, `gap=` mm; then views the dimensions run into are
    moved 8 mm clear, never off the sheet, and the view's label goes below its dimensions, raising the row if the title block

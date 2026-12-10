@@ -248,9 +248,12 @@ if (-not $tbData) { "SKIP Toolbox data not found: $o" } else {
     Check "deleting it leaves the assembly sound" ($o -match "deleted Bad" -and $o -notmatch "OVER-DEFINED|ERROR") $o
     Tool "sw_file" '{"action":"save"}' | Out-Null
     Tool "sw_drawing" '{"action":"new","size":"A3","scale":"2:1","model":"bolted.SLDASM","views":[{"view":"front","at":[280,170]}]}' | Out-Null
-    Tool "sw_drawing" '{"action":"section","from":1,"label":"A","at":[120,170]}' | Out-Null
-    $o = Tool "sw_drawing" '{"action":"nohatch","view":2,"components":["ISO 4014"]}'
-    Check "section: the bolt unhatched, the nut still hatched" ($o -match "unhatched in .*Hexagon head bolt ISO 4014-1 \d+ face" -and $o -match "still hatched: Hexagon nut ISO 4032-1") $o
+    $o = Tool "sw_drawing" '{"action":"section","from":1,"label":"A","at":[120,170]}'
+    Check "section scope: the bolt and the nut (fasteners, IsFastener from sw_toolbox) are not cut" ($o -match "not cut: fasteners" -and $o -match " 0 hatched face") $o
+    $o = Tool "sw_drawing" '{"action":"section","from":1,"label":"B","at":[120,60],"fasteners":false,"exclude":["ISO 4032"]}'
+    Check "section scope: exclude= leaves the nut uncut, the bolt is cut" ($o -match "not cut: no fasteners, Hexagon nut ISO 4032-1" -and $o -match "[1-9]\d* hatched face") $o
+    $o = Tool "sw_drawing" '{"action":"nohatch","view":3,"components":["ISO 4014"]}'
+    Check "nohatch: the bolt unhatched" ($o -match "unhatched in .*Hexagon head bolt ISO 4014-1 \d+ face") $o
     $o = Tool "sw_drawing" '{"action":"bom","view":1}'
     Check "BOM: 2 rows with the Toolbox descriptions" ($o -match "BOM with 2 row" -and $o -match "(Hexagon head bolt|Tornillo de cabeza hexagonal) ISO 4014 - M8 x 40" -and $o -match "(Hexagon nut|Tuerca hexagonal) ISO 4032 - M8") $o
     $o = Tool "sw_drawing" '{"action":"balloons","view":1}'
@@ -275,6 +278,9 @@ Check "a standard view shows hidden edges dashed (IRAM)" ($o -match "hidden edge
 $o = Tool "sw_drawing" '{"action":"section","from":"1","line":"vertical","label":"A","at":[120,170]}'
 Check "section A-A through the axis, centred at 120,170, hatched" ($o -match "section A-A" -and $o -match "centre 120, 170" -and $o -match "[1-9]\d* hatched") $o
 Check "a section shows no hidden edges (IRAM)" ($o -match "no hidden edges" -and $o -notmatch "NOT applied") $o
+# first angle: the arrows (tail -> head on the cutting line) point to the side where the section lies
+$o = Tool "sw_run" '{"code":"var dw=(DrawingDoc)doc; foreach(object so in (object[])dw.GetViews()) foreach(object vo in (object[])so){ var v=(View)vo; if(v.Type!=2) continue; var s=(DrSection)v.GetSection(); var ai=(double[])s.GetArrowInfo(); var ol=(double[])v.GetOutline(); double cx=(ol[0]+ol[2])/2, cy=(ol[1]+ol[3])/2; double d=(ai[3]-ai[0])*(cx-ai[3])+(ai[4]-ai[1])*(cy-ai[4]); output.WriteLine(d>0?\"ARROWS TO THE SECTION\":\"ARROWS AWAY\"); }"}'
+Check "first angle: the section lies where its arrows point" ($o -match "ARROWS TO THE SECTION" -and $o -notmatch "ARROWS AWAY") $o
 $o = Tool "sw_drawing" '{"action":"annotations"}'
 Check "DimXpert import reports how many of the model's annotations came in, and why not the rest" ($o -match "DimXpert: \d+ of 8 model annotations" -and ($o -match "DimXpert: 8 of 8" -or $o -match "looks along")) $o
 Check "when some stay out, it names the standard view that would take them" ($o -match "DimXpert: 8 of 8" -or $o -match "the '(front|top|right|back|bottom|left)' standard view of this model looks that way") $o
