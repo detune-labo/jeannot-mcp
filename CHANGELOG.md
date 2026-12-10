@@ -1,6 +1,9 @@
 # Changelog
 
 ## 0.3.0 — unreleased
+- `sw_image` PDF: the cause of the old hang is known (a process that used Windows.Data.Pdf hangs in its teardown, beyond
+  even taskkill): the renderer child always ends with TerminateProcess and the server never waits on it without a limit
+  (output read with a timeout). A broken PDF is reported; the test checks no renderer process is left behind.
 - `sw_file close` keeps unsaved work: a document with real changes (or never saved) closes only with `discard:true`;
   documents only rebuilt (assembly references, read-only) close without it and are listed apart.
 - `sw_drawing section` follows the section conventions (ISO 128-44, IRAM 4507/4509): label CORTE A-A in a Spanish

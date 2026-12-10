@@ -117,6 +117,13 @@ $o = Tool "sw_image" ('{"action":"measure","path":"' + $fj + '","points":[[' + (
 Check "pdf: paper scale gives 100 mm" ($o -match "= 100 mm") $o
 $o = Tool "sw_image" ('{"action":"view","path":"' + $fj + '","page":2}')
 Check "pdf: page out of range is explained" ($LASTEXITCODE -ne 0 -and $o -match "has 1 page") $o
+$bad = Join-Path $imgDir "broken.pdf"; [IO.File]::WriteAllText($bad, "%PDF-1.4`nnot a pdf", [Text.Encoding]::ASCII)
+$o = Tool "sw_image" ('{"action":"info","path":"' + $bad.Replace("\", "\\") + '"}')
+Check "pdf: a broken file is reported, not hung on" ($LASTEXITCODE -ne 0 -and $o -match "Could not render the PDF page") $o
+# the renderer runs in a child process that must always end (a normal exit after Windows.Data.Pdf hangs for good)
+Start-Sleep -Milliseconds 500
+$left = @(Get-CimInstance Win32_Process -Filter "Name = 'jeannot.exe'" | Where-Object { $_.CommandLine -match "--pdf-page" -and $_.CommandLine -match [regex]::Escape($imgDir) })
+Check "pdf: no renderer process left behind" ($left.Count -eq 0) ("left: " + ($left | ForEach-Object { $_.ProcessId }))
 # calibrations of the test files are not kept
 $sf = Join-Path $env:LOCALAPPDATA "jeannot\image-scales.txt"
 if (Test-Path $sf) { $keep = @(Get-Content $sf -Encoding UTF8 | Where-Object { $_ -notlike "*jeannot-image-test-*" }); [IO.File]::WriteAllLines($sf, [string[]]$keep) }

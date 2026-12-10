@@ -228,7 +228,9 @@ namespace Jeannot
                 using (var p = Process.Start(psi))
                 {
                     var outTask = p.StandardOutput.ReadToEndAsync();
-                    if (!p.WaitForExit(60000)) { try { p.Kill(); } catch { } err = "The PDF page took more than 60 s to render."; return null; }
+                    // no wait without a limit: a child stuck in its teardown keeps the pipe open (see PdfChild)
+                    if (!p.WaitForExit(60000)) { try { p.Kill(); } catch { } err = "The PDF page took more than 60 s to render (child process " + p.Id + " stopped)."; return null; }
+                    if (!outTask.Wait(5000)) { err = "The PDF renderer (process " + p.Id + ") did not close its output; export the page as PNG and pass that instead."; return null; }
                     var o = outTask.Result.Trim();
                     if (p.ExitCode == 3) { err = o; return null; }          // page out of range
                     if (p.ExitCode != 0 || !File.Exists(png))
@@ -278,10 +280,14 @@ namespace Jeannot
                     File.WriteAllBytes(args[4], bytes);
                     double wmm = pg.Size.Width * 25.4 / 96, hmm = pg.Size.Height * 25.4 / 96;     // Size is in DIPs (1/96 in)
                     stdout.WriteLine("pages " + doc.PageCount + " | page " + wmm.ToString("0.#", Inv) + " x " + hmm.ToString("0.#", Inv) + " mm" + Paper(wmm, hmm));
+                    rd.Dispose(); ms.Dispose(); pg.Dispose();
                 }
             }
             catch (Exception e) { stdout.WriteLine(e.GetType().Name + ": " + e.Message); code = 2; }
             stdout.Flush();
+            // Never a normal exit: verified 9/12, a process that used Windows.Data.Pdf hangs in its teardown (one thread stuck
+            // in the kernel, the stdout pipe never closes, not even taskkill /F ends it until Windows restarts). Ending it here
+            // with TerminateProcess, before the teardown, takes ~2 s and leaves nothing behind.
             TerminateProcess(GetCurrentProcess(), code);
         }
 
