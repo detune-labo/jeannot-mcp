@@ -6,6 +6,9 @@
   assemblies (fasteners left uncut by default, `exclude=[names]` for shafts, keys…) with auto hatching of adjacent parts.
   Fixes an assembly section coming out uncut. `sw_toolbox make` marks fasteners `IsFastener=1`. Guide
   drafting-standards: new "Sections and cuts".
+- Rolling elements are not hatched in sections (ISO/IRAM): `sw_toolbox make` builds a bearing's races as bodies of their own
+  (a Toolbox bearing is one merged solid) and names the rolling bodies; `section` leaves those unhatched. Each hatched face's
+  component is now found by geometry (its edges lie on that body's faces), which `nohatch` uses instead of comparing areas.
 - **`sw_drawing section` line in the right place:** the cutting line was drawn from the model origin at the view's
   scale, but a view's sketch starts at the view's position in sheet units; a horizontal section of the Brida (origin on
   face A) missed the part, came out unhatched and broke the sheet. A section with nothing hatched now says why.

@@ -28,13 +28,13 @@ Keywords / ES: corte, sección, rayado, plano de corte, alcance de sección, med
 - **No hidden edges in a section, ever.** Half sections (half view, half section, for symmetric/turned parts) omit them too,
   unless they are needed to dimension.
 - **Not cut lengthwise** (drawn whole even when the plane runs through them): fasteners (bolts, screws, nuts, washers, rivets,
-  pins, keys), solid shafts, spokes and arms of wheels, ribs, webs and fins when the plane is parallel to their larger face.
+  pins, keys), rolling elements of bearings, solid shafts, spokes and arms of wheels, ribs, webs and fins when the plane is parallel to their larger face.
   Cut across (plane at right angles to the axis) they are hatched. In SOLIDWORKS: **section scope** — in assemblies exclude
   components (and fasteners: Toolbox or custom property `IsFastener=1`); in parts exclude rib features.
 - **Hatching (IRAM 4509 / ISO 128-50).** Thin continuous lines (IRAM type B), equally spaced, at 45° to the main axis or outline;
   adjacent parts with different direction or spacing, never meeting in arrows; very thin areas solid black; very large areas
   hatched along the outline only. The same part keeps the same hatching in every section. Pattern by material (metals: plain
-  lines; ISO 128-50 has the others).
+  lines; ISO 128-50 has the others). **Rolling elements (balls, rollers, needles) are not hatched**; the bearing rings are.
 - **Other cuts.** Regularly spaced features of a turned part (holes on a pitch circle) may be rotated into the cutting plane
   without saying so. Local (partial) cut bounded by a freehand break line. Revolved and removed sections; removed ones near the
   view joined by a 04.1 line. Successive sections may leave out what lies behind the plane.

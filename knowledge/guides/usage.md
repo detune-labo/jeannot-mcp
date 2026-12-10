@@ -190,8 +190,10 @@ its outline; model points are mm in the model's coordinates (mapped through the 
    **section scope** leaves whole what is not cut lengthwise: fasteners by default (Toolbox parts and parts with custom
    property `IsFastener=1`, which `sw_toolbox make` sets on bolts, nuts, washers, pins and keys; `fasteners:false` cuts them)
    and `exclude=["Eje","Chaveta"]` (top-level component names or parts of names), with auto hatching so adjacent parts differ
-   (`autohatch:false`). `nohatch view=2 components=[...]` (or `all:true`) only removes the hatch of a part that stays cut; a
-   later scale change hatches it again.
+   (`autohatch:false`). Rolling elements (balls, rollers) are left unhatched: the bodies named in the part's property
+   "Jeannot rolling bodies" (`sw_toolbox make` makes a bearing's races bodies of their own and names the rest), or any body
+   holding 3 or more balls. `nohatch view=2 components=[...]` (or `all:true`) removes the hatch of a part that stays cut
+   (each hatched face's component is found by geometry); a later scale change hatches it again.
 4. `annotations` (all views, or `view=`): DimXpert annotations of the model (`source=model`: the model dimensions marked
    for the drawing), then `arrange` (SOLIDWORKS' auto arrange of each view's dimensions, `gap=` mm; then views the dimensions run into are
    moved 8 mm clear, never off the sheet, and the view's label goes below its dimensions, raising the row if the title block

@@ -348,6 +348,7 @@ namespace Jeannot
                     fpm.Add3("IsFastener", (int)swCustomInfoType_e.swCustomInfoText, "1", (int)swCustomPropertyAddOption_e.swCustomPropertyReplaceValue);
                 if (inherited.Count > 0)
                     fpm.Add3(MasterSketchesProperty, (int)swCustomInfoType_e.swCustomInfoText, string.Join(";", inherited), (int)swCustomPropertyAddOption_e.swCustomPropertyReplaceValue);
+                if (master.IndexOf("bearing", StringComparison.OrdinalIgnoreCase) >= 0) sb.Append(SplitRaces(doc, fpm));
             }
 
             // first configuration made: drop the master's own configurations
@@ -413,6 +414,32 @@ namespace Jeannot
         }
 
         public const string MasterProperty = "Jeannot Toolbox master", MasterSketchesProperty = "Jeannot master sketches";
+
+        public const string RollingProperty = "Jeannot rolling bodies";
+
+        /// A Toolbox bearing is one solid (races, rolling elements and cage merged where they touch), so a section cannot
+        /// leave the balls unhatched (ISO/IRAM: rolling elements are not hatched). The races are made without merging: the
+        /// rolling elements (with the cage) become a body of their own, named in RollingProperty for sw_drawing section.
+        static string SplitRaces(ModelDoc2 doc, CustomPropertyManager fpm)
+        {
+            var races = new List<string>();
+            foreach (var f in Sw.Features(doc).Where(x => x.Name.IndexOf("Race", StringComparison.OrdinalIgnoreCase) >= 0))
+            {
+                var d = f.GetDefinition() as RevolveFeatureData2;
+                if (d == null || !d.Merge) continue;
+                d.AccessSelections(doc, null);
+                d.Merge = false;
+                if (f.ModifyDefinition(d, doc, null)) races.Add(f.Name); else d.ReleaseSelectionAccess();
+            }
+            if (races.Count == 0) return "bearing: no race feature to separate; a section will hatch the rolling elements\n";
+            doc.ForceRebuild3(false);
+            var bodies = ((object[])((PartDoc)doc).GetBodies2((int)swBodyType_e.swSolidBody, true) ?? new object[0]).Cast<Body2>().Select(b => b.Name).ToList();
+            var rolling = bodies.Where(n => n.IndexOf("Race", StringComparison.OrdinalIgnoreCase) < 0).ToList();
+            if (rolling.Count > 0)
+                fpm.Add3(RollingProperty, (int)swCustomInfoType_e.swCustomInfoText, string.Join(";", rolling), (int)swCustomPropertyAddOption_e.swCustomPropertyReplaceValue);
+            return "bearing: races " + string.Join(", ", races) + " made as bodies of their own; rolling elements: " + string.Join(", ", rolling)
+                + " (left unhatched in drawing sections)\n";
+        }
 
         static bool Spanish()
         {

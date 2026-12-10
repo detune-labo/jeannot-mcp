@@ -222,8 +222,15 @@ if (-not $tbData) { "SKIP Toolbox data not found: $o" } else {
     Check "the same filter under options (as make takes choices)" ($o -match "1025: Bore 25, OD 47, Thickness 12") $o
     $o = Tool "sw_toolbox" '{"action":"make","standard":"ISO","part":"Radial Ball  ISO 15","size":"1025","Display":"Detailed","Cage":"Add cage"}'
     Check "bearing: conditions evaluated, detailed balls on, box 12 x 47 x 47" ($o -match "features on: BallDetailed" -and $o -match "off: BallsSimplified" -and $o -notmatch '\$IF\$' -and $o -match "box 12 x 47 x 47") $o
+    $bear = $o
     $o = Tool "sw_check" "{}"
     Check "the master's own under-defined sketch is reported apart, not as a problem" ($o -match "OK: no problems found" -and $o -match "not counted: .*Clipboard.* Toolbox master") $o
+    Check "bearing: the races are bodies of their own, the balls are named rolling elements" ($bear -match "races .*InnerRace.* made as bodies of their own; rolling elements: \w+") $bear
+    # a section through two balls (centres at y = +-18, z = 0): the races hatched, the balls not (ISO/IRAM)
+    $bp = [regex]::Match($bear, 'saved (.+?\.SLDPRT)').Groups[1].Value
+    Tool "sw_drawing" ('{"action":"new","size":"A4","scale":"2:1","model":' + ($bp | ConvertTo-Json) + ',"views":[{"view":"front","at":[100,200]}]}') | Out-Null
+    $o = Tool "sw_drawing" '{"action":"section","from":1,"line":"horizontal","at":[100,110]}'
+    Check "bearing section: the balls are not hatched, the races are" ($o -match "rolling elements not hatched: .+ 2 face\(s\)" -and $o -match " 4 hatched face") $o
     $o = Tool "sw_toolbox" '{"action":"make","standard":"ISO","part":"7089","size":"6","Property Class":"200 HV"}'
     Check "washer size 6 is the M6 one (12 x 1.6), not the one whose OD is 6" ($o -match "Washer ISO 7089 - 6" -and $o -match "box 1.6 x 12 x 12") $o
     Tool "sw_file" '{"action":"close","all":true}' | Out-Null

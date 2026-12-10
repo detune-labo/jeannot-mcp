@@ -332,10 +332,11 @@ namespace Jeannot
             string side = ArrowSide(doc, dwg, v, dsec, a.ContainsKey("flip") || Bool(a, "keepdir", false));
             doc.EditRebuild3();
             if (side.Length > 0 && !side.StartsWith("WARNING")) { MoveTo(v, at[0], at[1]); doc.EditRebuild3(); }   // the reversed view is drawn off its place
+            string rolling = UnhatchRolling(doc, v);
             Redraw(doc);
             int hatches = ((object[])v.GetFaceHatches() ?? new object[0]).Length;
             return Result.Text("section " + label + "-" + label + ": " + Describe(v) + ", " + hatches + " hatched face(s), " + hlSec + "\n"
-                + scope + side + labelNote
+                + scope + rolling + side + labelNote
                 + (hatches == 0 && !asm ? "WARNING nothing hatched: the cutting line runs along a face or misses the material; give through=[x,y,z] (model mm) inside it\n" : "")
                 + Overlaps(dwg));
         }
@@ -413,6 +414,120 @@ namespace Jeannot
             catch { return ""; }
         }
 
+        class HatchOwner { public FaceHatch H; public string Comp; public string Body; public bool Rolling; }
+
+        /// The owner of each hatched face of a section. The face gives no body nor component, but it lies in the model's
+        /// (assembly's) space on the cutting plane, and its edges run on faces of the body it cuts: the owner is the body
+        /// on whose faces every edge's midpoint lies (verified on a bearing: races and balls told apart).
+        static List<HatchOwner> HatchOwners(View v)
+        {
+            var mu = (MathUtility)Conn.App.GetMathUtility();
+            var cands = new List<Tuple<string, Body2, MathTransform, bool, double[]>>();   // component, body, assembly->part, rolling, box
+            Action<string, PartDoc, MathTransform> add = (comp, pd, inv) =>
+            {
+                var roll = RollingBodies(pd);
+                foreach (Body2 b in (object[])pd.GetBodies2((int)swBodyType_e.swSolidBody, true) ?? new object[0])
+                    cands.Add(Tuple.Create(comp, b, inv, roll.Contains(b.Name), (double[])b.GetBodyBox()));
+            };
+            var rd = v.ReferencedDocument;
+            if (rd is AssemblyDoc)
+            {
+                foreach (Component2 c in (object[])((AssemblyDoc)rd).GetComponents(false) ?? new object[0])
+                {
+                    if (c.IsSuppressed()) continue;
+                    var pd = c.GetModelDoc2() as PartDoc;
+                    if (pd == null) continue;
+                    var t = c.Transform2;
+                    add(c.Name2.Split('/').Last(), pd, t == null ? null : (MathTransform)t.Inverse());
+                }
+            }
+            else if (rd is PartDoc) add("(part)", (PartDoc)rd, null);
+            var res = new List<HatchOwner>();
+            foreach (FaceHatch fh in (object[])v.GetFaceHatches() ?? new object[0])
+            {
+                if (fh == null) continue;
+                var ho = new HatchOwner { H = fh };
+                res.Add(ho);
+                var pts = new List<double[]>();
+                foreach (Edge e in (object[])((Face2)fh.Face).GetEdges() ?? new object[0])
+                {
+                    var sp = (double[])e.GetCurveParams2();
+                    var q = (double[])e.GetClosestPointOn((sp[0] + sp[3]) / 2, (sp[1] + sp[4]) / 2, (sp[2] + sp[5]) / 2);
+                    if (q != null) pts.Add(new[] { q[0], q[1], q[2] });
+                }
+                if (pts.Count == 0) continue;
+                foreach (var cd in cands)
+                {
+                    bool all = true;
+                    foreach (var p0 in pts)
+                    {
+                        var p = cd.Item3 == null ? p0 : (double[])((MathPoint)((MathPoint)mu.CreatePoint(p0)).MultiplyTransform(cd.Item3)).ArrayData;
+                        var bx = cd.Item5;
+                        if (p[0] < bx[0] - 1e-6 || p[1] < bx[1] - 1e-6 || p[2] < bx[2] - 1e-6 || p[0] > bx[3] + 1e-6 || p[1] > bx[4] + 1e-6 || p[2] > bx[5] + 1e-6) { all = false; break; }
+                        double best = 1;
+                        foreach (Face2 bf in (object[])cd.Item2.GetFaces() ?? new object[0])
+                        {
+                            var cp = (double[])bf.GetClosestPointOn(p[0], p[1], p[2]);
+                            if (cp == null) continue;
+                            double d = Math.Sqrt((cp[0] - p[0]) * (cp[0] - p[0]) + (cp[1] - p[1]) * (cp[1] - p[1]) + (cp[2] - p[2]) * (cp[2] - p[2]));
+                            if (d < best) best = d;
+                            if (best < 1e-7) break;
+                        }
+                        if (best > 1e-6) { all = false; break; }
+                    }
+                    if (all) { ho.Comp = cd.Item1; ho.Body = cd.Item2.Name; ho.Rolling = cd.Item4; break; }
+                }
+            }
+            return res;
+        }
+
+        /// Bodies of rolling elements in a part: named in its property (sw_toolbox sets it on bearings), or bodies holding 3 or
+        /// more balls (sphere centres whose faces cover over half the sphere: a ball, not a socket or a race groove).
+        static HashSet<string> RollingBodies(PartDoc pd)
+        {
+            var set = new HashSet<string>();
+            try
+            {
+                string val, res; bool wasResolved, linkToProp;
+                ((ModelDoc2)pd).Extension.get_CustomPropertyManager("").Get6(Toolbox.RollingProperty, false, out val, out res, out wasResolved, out linkToProp);
+                foreach (var n in (res ?? "").Split(';')) if (n.Trim().Length > 0) set.Add(n.Trim());
+            }
+            catch { }
+            foreach (Body2 b in (object[])pd.GetBodies2((int)swBodyType_e.swSolidBody, true) ?? new object[0])
+            {
+                var balls = new Dictionary<string, double>();
+                foreach (Face2 f in (object[])b.GetFaces() ?? new object[0])
+                {
+                    var s = (Surface)f.GetSurface();
+                    if (!s.IsSphere()) continue;
+                    var sp = (double[])s.SphereParams;
+                    string k = Math.Round(sp[0] * 1e5) + "," + Math.Round(sp[1] * 1e5) + "," + Math.Round(sp[2] * 1e5) + "," + Math.Round(sp[3] * 1e5);
+                    double ar; balls.TryGetValue(k, out ar);
+                    balls[k] = ar + f.GetArea() / (4 * Math.PI * sp[3] * sp[3]);
+                }
+                if (balls.Count(x => x.Value > 0.5) >= 3) set.Add(b.Name);
+            }
+            return set;
+        }
+
+        static void Unhatch(FaceHatch fh)
+        {
+            fh.UseMaterialHatch = false;
+            fh.HatchScope = 0;
+            fh.HatchType = 1;      // none (recipe/assembly-section-hatch: the face leaves GetFaceHatches)
+        }
+
+        /// ISO/IRAM: rolling elements (balls, rollers) are not hatched in a section.
+        static string UnhatchRolling(ModelDoc2 doc, View v)
+        {
+            Redraw(doc);
+            var hits = HatchOwners(v).Where(h => h.Rolling).ToList();
+            if (hits.Count == 0) return "";
+            foreach (var h in hits) Unhatch(h.H);
+            Redraw(doc);
+            return "rolling elements not hatched: " + string.Join(", ", hits.GroupBy(h => h.Comp + " (" + h.Body + ")").Select(g => g.Key + " " + g.Count() + " face(s)")) + "\n";
+        }
+
         static Result NoHatch(ModelDoc2 doc, DrawingDoc dwg, Dictionary<string, object> a)
         {
             string err;
@@ -422,43 +537,30 @@ namespace Jeannot
             var comps = a.TryGetValue("components", out o) && o is object[] ? ((object[])o).Select(x => Convert.ToString(x, Inv)).ToList() : new List<string>();
             bool all = Bool(a, "all", false);
             if (comps.Count == 0 && !all) return Result.Fail("components=[names or parts of names] (shafts, keys, fasteners, bearings) or all:true");
-            // the hatched faces are only there once the view is drawn; their component is not given (GetComponent is null and
-            // IsSame fails across the section): a hatched face belongs to the component with a visible face of the same area
+            // the hatched faces are only there once the view is drawn; each one's owner is found by geometry (HatchOwners)
             Redraw(doc);
-            var areas = new List<KeyValuePair<string, double>>();
-            foreach (Component2 c in (object[])v.GetVisibleComponents() ?? new object[0])
-                foreach (Face2 f in (object[])v.GetVisibleEntities2(c, (int)swViewEntityType_e.swViewEntityType_Face) ?? new object[0])
-                    areas.Add(new KeyValuePair<string, double>(c.Name2.Split('/').Last(), f.GetArea()));
-            bool isPart = !(v.ReferencedDocument is AssemblyDoc);
-            Func<FaceHatch, List<string>> owners = fh =>
-            {
-                if (isPart) return new List<string> { "(part)" };
-                double ar = fh.Face.GetArea();
-                return areas.Where(x => Math.Abs(x.Value - ar) <= 1e-9 + 1e-6 * ar).Select(x => x.Key).Distinct().ToList();
-            };
             Func<string, bool> wanted = n => all || comps.Any(c => n.IndexOf(c, StringComparison.OrdinalIgnoreCase) >= 0);
             var hits = new Dictionary<string, int>();
-            var unsure = new List<string>();
-            foreach (FaceHatch fh in (object[])v.GetFaceHatches() ?? new object[0])
+            var unknown = 0;
+            var owners = HatchOwners(v);
+            foreach (var h in owners)
             {
-                if (fh == null) continue;
-                var who = owners(fh);
-                if (who.Count == 0 || !who.Any(wanted)) continue;
-                if (!who.All(wanted)) { unsure.Add(string.Join(" or ", who)); continue; }
-                fh.UseMaterialHatch = false;
-                fh.HatchScope = 0;
-                fh.HatchType = 1;      // none (recipe/assembly-section-hatch: the face leaves GetFaceHatches)
-                var n = who[0];
-                int k; hits.TryGetValue(n, out k); hits[n] = k + 1;
+                if (h.Comp == null) { if (all) { Unhatch(h.H); unknown++; } continue; }
+                if (!wanted(h.Comp)) continue;
+                Unhatch(h.H);
+                int k; hits.TryGetValue(h.Comp, out k); hits[h.Comp] = k + 1;
             }
             Redraw(doc);
-            var sb = new StringBuilder("unhatched in " + v.Name + ": " + (hits.Count == 0 ? "nothing matched" : string.Join(", ", hits.Select(h => h.Key + " " + h.Value + " face(s)"))));
-            if (hits.Count == 0 && unsure.Count == 0 && !all)
-                sb.Append(" (no component of this view has " + string.Join(" or ", comps.Select(c => "'" + c + "'")) + " in its name; components here: "
-                    + string.Join(", ", areas.Select(x => x.Key).Distinct()) + ")");
-            if (unsure.Count > 0) sb.Append("\nleft hatched, the face could belong to: " + string.Join("; ", unsure.Distinct()));
-            var others = ((object[])v.GetFaceHatches() ?? new object[0]).Cast<FaceHatch>().Where(x => x != null).SelectMany(owners).Distinct().ToList();
+            var sb = new StringBuilder("unhatched in " + v.Name + ": " + (hits.Count == 0 && unknown == 0 ? "nothing matched" : string.Join(", ", hits.Select(h => h.Key + " " + h.Value + " face(s)"))
+                + (unknown > 0 ? (hits.Count > 0 ? ", " : "") + unknown + " face(s) of no component found" : "")));
+            var here = owners.Where(h => h.Comp != null).Select(h => h.Comp).Distinct().ToList();
+            if (hits.Count == 0 && !all)
+                sb.Append(" (no hatched component of this view has " + string.Join(" or ", comps.Select(c => "'" + c + "'")) + " in its name; hatched here: "
+                    + string.Join(", ", here) + ")");
+            var others = here.Where(n => !wanted(n)).ToList();
             if (others.Count > 0) sb.Append("\nstill hatched: " + string.Join(", ", others));
+            int lost = owners.Count(h => h.Comp == null);
+            if (lost > 0 && !all) sb.Append("\n" + lost + " hatched face(s) whose component was not found: left as they are");
             return Result.Text(sb.ToString());
         }
 
