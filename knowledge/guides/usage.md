@@ -301,6 +301,9 @@ its outline; model points are mm in the model's coordinates (mapped through the 
   `r.bottom` (0), `r.right` (1), `r.top` (2), `r.left` (3). `horizontal`/`vertical` between two points become the
   points relation. A relation SOLIDWORKS refuses (wrong entities, already implied) is reported as a `warning:` line. Dimensions
   without `at` are placed outside the rectangle or off the measured line. `close:false` keeps the sketch open for the next call.
+- `sw_file close` (or `all:true`) does not lose work silently: a document with a window and unsaved changes, or never
+  saved, is refused (`NOT closed`) until it is saved or `discard:true` is given. Documents only rebuilt (loaded as an
+  assembly's references, or read-only) close without it and are listed apart.
 - DimXpert: use `sw_dimxpert` (section 1d). Before editing frames by API read recipe/dimxpert-gtol-api-limits,
   recipe/dimxpert-scheme-to-drawing and recipe/dimxpert-mmc-dangling; `sw_check` reports annotations without a feature,
   dangling frames, bare and duplicated DimXpert features.

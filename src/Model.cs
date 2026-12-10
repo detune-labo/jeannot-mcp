@@ -1152,7 +1152,7 @@ namespace Jeannot
         }
 
         // ------------------------------------------------------------------ sw_file
-        public static Result File_(string action, string path, bool readOnly, bool copy, bool all, string kind, string units)
+        public static Result File_(string action, string path, bool readOnly, bool copy, bool all, string kind, string units, bool discard = false)
         {
             var app = Conn.App;
             switch ((action ?? "").ToLowerInvariant())
@@ -1165,14 +1165,26 @@ namespace Jeannot
                 case "open": return Open(app, Config.Resolve(path), readOnly);
                 case "save": return Save(path, copy);
                 case "close":
-                    if (all)
                     {
-                        var dirty = ((object[])app.GetDocuments() ?? new object[0]).Cast<ModelDoc2>().Where(x => x.GetSaveFlag()).Select(x => x.GetTitle()).ToList();
-                        app.CloseAllDocuments(true);
-                        return Result.Text("closed all documents" + (dirty.Count == 0 ? " (none had unsaved changes)" : "; unsaved changes discarded in: " + string.Join(", ", dirty)));
+                        // a document loaded only as an assembly's reference (no window) or read-only is flagged modified by a
+                        // rebuild alone: closing it loses nothing of the user's. One with a window and unsaved changes, or never
+                        // saved, does: it closes only with discard:true.
+                        var docs = all ? ((object[])app.GetDocuments() ?? new object[0]).Cast<ModelDoc2>().ToList() : new List<ModelDoc2> { Conn.Doc };
+                        if (docs.Count == 0 || docs[0] == null) return Result.Text("no document open");
+                        Func<ModelDoc2, bool> rebuiltOnly = x => x.IsOpenedReadOnly() || (!x.Visible && !string.IsNullOrEmpty(x.GetPathName()));
+                        var changed = docs.Where(x => (x.GetSaveFlag() || string.IsNullOrEmpty(x.GetPathName())) && !rebuiltOnly(x)).Select(x => x.GetTitle()).ToList();
+                        var rebuilt = docs.Where(x => x.GetSaveFlag() && rebuiltOnly(x)).Select(x => x.GetTitle()).ToList();
+                        if (changed.Count > 0 && !discard)
+                            return Result.Fail("NOT closed: unsaved changes (or never saved) in " + string.Join(", ", changed)
+                                + ". Save them (sw_file save) or close with discard:true to lose them.");
+                        string title0 = docs[0].GetTitle();
+                        if (all) app.CloseAllDocuments(true);
+                        else app.CloseDoc(title0);
+                        return Result.Text("closed " + (all ? "all documents" : title0)
+                            + (changed.Count > 0 ? "; changes discarded (discard:true) in: " + string.Join(", ", changed) : "")
+                            + (rebuilt.Count > 0 ? "; only rebuilt, not saved (references or read-only): " + string.Join(", ", rebuilt) : "")
+                            + (changed.Count == 0 && rebuilt.Count == 0 ? " (nothing unsaved)" : ""));
                     }
-                    var doc = Conn.Doc; var t = doc.GetTitle(); app.CloseDoc(t);
-                    return Result.Text("closed without saving: " + t);
                 case "activate": return Activate(app, path);
             }
             return Result.Fail("action must be new, open, save, close or activate");

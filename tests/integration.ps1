@@ -137,7 +137,7 @@ foreach ($f in $examples) {
         if ($c.tool -eq "sw_sketch") { Check "sketch fully defined" ($out -match "FullyConstrained") $out }
         if ($c.tool -eq "sw_measure") { Check "plate volume 55287.6 mm3" ($out -match "55287\.6") $out }
     }
-    Tool "sw_file" '{"action":"close"}' | Out-Null
+    Tool "sw_file" '{"action":"close","discard":true}' | Out-Null
 }
 
 Section "selection by shape (plate 80x50x12 with a bore of 20; independent of the template's orientation)"
@@ -159,7 +159,10 @@ $o = Count ('[{"face":"plane","normal":"' + $axis + '","offset":0},{"face":"plan
 Check "both end faces by normal and offset" ($axis -ne "" -and $o -match "-> 2") $o
 $o = Count '[{"face":"cylinder","diameter":21}]'
 Check "nothing matches: says so" ($o -match "no faces of type cylinder, .{1,3}21mm found") $o
-Tool "sw_file" '{"action":"close"}' | Out-Null
+$o = Tool "sw_file" '{"action":"close"}'
+Check "close: a document never saved is not closed without discard:true" ($LASTEXITCODE -ne 0 -and $o -match "NOT closed: unsaved changes") $o
+$o = Tool "sw_file" '{"action":"close","discard":true}'
+Check "close with discard:true closes it and says what was lost" ($o -match "changes discarded \(discard:true\)") $o
 
 Section "sw_dimxpert (a turned disc, diameter 60 x 10 with a bore of 20, saved in a temporary workspace)"
 Tool "sw_file" '{"action":"new","kind":"part","units":"mm"}' | Out-Null
@@ -183,7 +186,7 @@ Check "a second scheme is refused" ($LASTEXITCODE -ne 0 -and $o -match "duplicat
 $o = Tool "sw_dimxpert" '{"action":"size","dims":[{"nominal":60,"limits":[59.9,60]},{"nominal":20,"limits":[20,20.13]}]}'
 Check "limits on the diameters" ($o -match "60/59.9" -and $o -match "20.13/20") $o
 Tool "sw_file" '{"action":"save"}' | Out-Null
-Tool "sw_file" '{"action":"close"}' | Out-Null
+Tool "sw_file" '{"action":"close","discard":true}' | Out-Null
 Tool "sw_file" '{"action":"open","path":"disc.SLDPRT"}' | Out-Null
 $o = Tool "sw_dimxpert" '{"action":"list"}'
 Check "after reopening: datums, frames with defaults, limits, nothing dangling" ($o -match "datum A" -and $o -match "datum B" -and $o -match "GTOL-FLAT> 0.02" -and $o -match "GTOL-SRUN> 0.04 A B" -and $o -match "60 limits 60/59.9" -and $o -notmatch "DANGLING" -and $o -match "no DimXpert problems") $o
@@ -193,7 +196,7 @@ $o = Tool "sw_dimxpert" '{"action":"delete","items":[{"type":"DistanceBetween","
 Check "delete: nothing matching is refused, nothing deleted" ($LASTEXITCODE -ne 0 -and $o -match "nothing matches") $o
 $o = Tool "sw_dimxpert" '{"action":"clean"}'
 Check "clean deletes and saves" ($o -match "deleted \d+ annotation" -and $o -match "saved ") $o
-Tool "sw_file" '{"action":"close"}' | Out-Null
+Tool "sw_file" '{"action":"close","discard":true}' | Out-Null
 Clear-Ws
 
 Section "sw_toolbox (ISO 4014 M6x30 and M8x40 in one file, a configuration each, in a temporary workspace)"
@@ -215,7 +218,7 @@ if (-not $tbData) { "SKIP Toolbox data not found: $o" } else {
     Check "M8x40 in the same file: box 45.3 x 15.011 x 13, 3 configurations" ($o -notmatch "copied" -and $o -match "box 45.3 x 15.011 x 13" -and $o -match "configurations: [^,\n]+, [^,\n]+, [^,\n]+$") $o
     $o = Tool "sw_check" '{}'
     Check "the part has no problems" ($o -match "no problems") $o
-    Tool "sw_file" '{"action":"close"}' | Out-Null
+    Tool "sw_file" '{"action":"close","discard":true}' | Out-Null
     $o = Tool "sw_toolbox" '{"action":"sizes","standard":"ISO","part":"Radial Ball  ISO 15","Bore":25,"OD":47}'
     Check "bearing sizes filtered by bore and OD (1025 = 25 x 47 x 12)" ($o -match "1025: Bore 25, OD 47, Thickness 12") $o
     $o = Tool "sw_toolbox" '{"action":"sizes","standard":"ISO","part":"Radial Ball  ISO 15","options":{"Bore":25,"OD":47}}'
@@ -233,7 +236,7 @@ if (-not $tbData) { "SKIP Toolbox data not found: $o" } else {
     Check "bearing section: the balls are not hatched, the races are" ($o -match "rolling elements not hatched: .+ 2 face\(s\)" -and $o -match " 4 hatched face") $o
     $o = Tool "sw_toolbox" '{"action":"make","standard":"ISO","part":"7089","size":"6","Property Class":"200 HV"}'
     Check "washer size 6 is the M6 one (12 x 1.6), not the one whose OD is 6" ($o -match "Washer ISO 7089 - 6" -and $o -match "box 1.6 x 12 x 12") $o
-    Tool "sw_file" '{"action":"close","all":true}' | Out-Null
+    Tool "sw_file" '{"action":"close","all":true,"discard":true}' | Out-Null
     # an assembly of bolt and nut: inserted by sw_toolbox, then a section without the bolt's hatch, a BOM and balloons
     Tool "sw_file" '{"action":"new","kind":"assembly","units":"mm"}' | Out-Null
     Tool "sw_file" '{"action":"save","path":"bolted.SLDASM"}' | Out-Null
@@ -265,7 +268,7 @@ if (-not $tbData) { "SKIP Toolbox data not found: $o" } else {
     Check "BOM: 2 rows with the Toolbox descriptions" ($o -match "BOM with 2 row" -and $o -match "(Hexagon head bolt|Tornillo de cabeza hexagonal) ISO 4014 - M8 x 40" -and $o -match "(Hexagon nut|Tuerca hexagonal) ISO 4032 - M8") $o
     $o = Tool "sw_drawing" '{"action":"balloons","view":1}'
     Check "balloons: one per part" ($o -match "^2 balloon") $o
-    Tool "sw_file" '{"action":"close","all":true}' | Out-Null
+    Tool "sw_file" '{"action":"close","all":true,"discard":true}' | Out-Null
     Clear-Ws
 }
 
@@ -344,7 +347,7 @@ $o2 = Tool "sw_file" '{"action":"save","path":"disc.pdf"}'
 Check "drawing and PDF saved in the workspace" ((Test-Path (Join-Path $ws "disc.SLDDRW")) -and (Test-Path (Join-Path $ws "disc.pdf"))) ($o + "`n" + $o2)
 $o = Tool "sw_check" '{}'
 Check "sw_check on the drawing: no dangling annotations" ($o -notmatch "dangling") $o
-Tool "sw_file" '{"action":"close","all":true}' | Out-Null
+Tool "sw_file" '{"action":"close","all":true,"discard":true}' | Out-Null
 Clear-Ws
 
 Section "over-defined sketch"
@@ -355,7 +358,7 @@ $o = Tool "sw_sketch" '{"entities":[{"id":"l","line":[0,0,50,0]},{"id":"m","line
 Check "sw_sketch reports it and names the relation that broke it" ($o -match "OverConstrained" -and $o -match "over-defined by: relation sgPERPENDICULAR on l,m") $o
 $o = Tool "sw_check" "{}"
 Check "sw_check reports it" ($o -match "SKETCH OverConstrained") $o
-Tool "sw_file" '{"action":"close"}' | Out-Null
+Tool "sw_file" '{"action":"close","discard":true}' | Out-Null
 
 Section "sketch messages"
 Tool "sw_file" '{"action":"new","kind":"part","units":"mm"}' | Out-Null
@@ -365,7 +368,7 @@ Check "a coincidence that already holds is a note, not a warning" ($o -match "no
 # A second dimension on the same length: SOLIDWORKS makes it driven instead of over-defining; the agent must be told.
 $o = Tool "sw_sketch" '{"entities":[{"id":"l","line":[0,0,30,0]}],"relations":[["coincident","l.start","origin"],["horizontal","l"]],"dims":[{"of":["l"],"value":30,"name":"L1"},{"of":["l.end","origin"],"value":30,"name":"L2","dir":"h"}],"name":"Twice","plane":"top"}'
 Check "a dimension made driven is reported" ($o -match "dim L2@Twice@\S+ = 30\s+<- driven" -and $o -notmatch "L1@Twice@\S+ = 30\s+<- driven") $o
-Tool "sw_file" '{"action":"close"}' | Out-Null
+Tool "sw_file" '{"action":"close","discard":true}' | Out-Null
 
 Section "modal dialog guard"
 # A modal message box blocks the API call until someone answers it: the guard must answer it within seconds.
@@ -385,7 +388,7 @@ if ((Tool "sw_addin" "{}") -match "Simulation") {
     $o = Tool "sw_run" ('{"file":' + ((Join-Path $PSScriptRoot "..\examples\simulation-cantilever.cs") | ConvertTo-Json) + '}')
     $m = [regex]::Match($o, "URES max ([0-9.]+) mm.*von Mises max ([0-9.]+) MPa")
     Check "cantilever matches beam theory (5%)" ($m.Success -and [math]::Abs([double]$m.Groups[1].Value - 0.075) -lt 0.00375 -and [math]::Abs([double]$m.Groups[2].Value - 30) -lt 1.5) $o
-    Tool "sw_file" '{"action":"close"}' | Out-Null
+    Tool "sw_file" '{"action":"close","discard":true}' | Out-Null
 }
 
 Section "parameters"

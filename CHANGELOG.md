@@ -1,6 +1,8 @@
 # Changelog
 
 ## 0.3.0 — unreleased
+- `sw_file close` keeps unsaved work: a document with real changes (or never saved) closes only with `discard:true`;
+  documents only rebuilt (assembly references, read-only) close without it and are listed apart.
 - `sw_drawing section` follows the section conventions (ISO 128-44, IRAM 4507/4509): label CORTE A-A in a Spanish
   SOLIDWORKS; arrows pointing to the section in first angle (the cutting direction is reversed if needed); section scope in
   assemblies (fasteners left uncut by default, `exclude=[names]` for shafts, keys…) with auto hatching of adjacent parts.

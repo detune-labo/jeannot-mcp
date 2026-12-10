@@ -59,7 +59,7 @@ namespace Jeannot
                 T("sw_selection", "What the user selected in SOLIDWORKS: type, SelectByID2 string, point, face/edge geometry. Kept as $sel1…", null, true),
                 T("sw_journal", "Learn a manual action: the API calls SOLIDWORKS recorded in its journal. mark=true first, user acts, then since_mark=true.", S("mark", "boolean", "Remember the current end", "since_mark", "boolean", "Only what came after the mark", "macro", "string", "Read a recorded .swb macro instead"), true),
                 T("sw_learn", "Save a verified recipe (purpose, tested code, traps, source) to the user's knowledge base, searchable later.", S("name!", "string", "kebab-case id", "title", "string", "One-line title", "body!", "string", "Markdown")),
-                T("sw_file", "new | open (STEP/IGES/… import) | save (native, or export by extension: .step .pdf .dxf .stl …) | close | activate.", S("action!", "string", "new|open|save|close|activate", "path", "string", "File path or document title (activate)", "kind", "string", "new: part|assembly|drawing", "units", "string", "new: mm|in", "read_only", "boolean", "open read-only", "copy", "boolean", "save a copy", "all", "boolean", "close all")),
+                T("sw_file", "new | open (STEP/IGES/… import) | save (native, or export by extension: .step .pdf .dxf .stl …) | close | activate.", S("action!", "string", "new|open|save|close|activate", "path", "string", "File path or document title (activate)", "kind", "string", "new: part|assembly|drawing", "units", "string", "new: mm|in", "read_only", "boolean", "open read-only", "copy", "boolean", "save a copy", "all", "boolean", "close all", "discard", "boolean", "close: lose unsaved changes")),
                 T("sw_progress", "Show the user what you are doing in a small progress window (bar, step, time left; the user can press Stop). Call at the start of a multi-step task, at each step, and done at the end. teach= asks the user to demonstrate an action by hand and waits.", S("task", "string", "Starts a new task (title)", "total", "integer", "Number of steps", "step", "integer", "Current step, 1-based", "text", "string", "What this step does, in the user's language", "eta_s", "number", "Your estimate for the whole task, seconds", "done", "boolean", "Task finished", "teach", "string", "Ask the user to do this by hand; returns the recorded API calls")), };
         } 
 
@@ -236,7 +236,7 @@ namespace Jeannot
                     case "sw_selection": return Model.Selection();
                     case "sw_journal": return Model.Journal(Int(a, "lines"), Bool(a, "mark"), Bool(a, "since_mark"), Bool(a, "raw"), Str(a, "macro"));
                     case "sw_learn": return Model.Learn(Str(a, "name"), Str(a, "title"), Str(a, "body"), Str(a, "tags"));
-                    case "sw_file": return Model.File_(Str(a, "action"), Str(a, "path"), Bool(a, "read_only"), Bool(a, "copy"), Bool(a, "all"), Str(a, "kind"), Str(a, "units"));
+                    case "sw_file": return Model.File_(Str(a, "action"), Str(a, "path"), Bool(a, "read_only"), Bool(a, "copy"), Bool(a, "all"), Str(a, "kind"), Str(a, "units"), Bool(a, "discard"));
                     case "sw_progress": return Progress.Update(Str(a, "task"), IntN(a, "total"), IntN(a, "step"), Str(a, "text"), Num(a, "eta_s"), Bool(a, "done"), Str(a, "teach"), Int(a, "teach_wait_s"));
                     default: return Result.Fail("Unknown tool: " + name);
                 }
