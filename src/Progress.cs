@@ -132,7 +132,16 @@ namespace Jeannot
         public static Result Update(string newTask, int? newTotal, int? newStep, string newText, double? eta, bool finish, string teach, int teachWait,
                                     int teachStart = 0, string manual = null)
         {
-            if (!string.IsNullOrEmpty(teach)) return Teach(teach, teachWait <= 0 ? 600 : teachWait, teachStart <= 0 ? 20 : teachStart);
+            if (!string.IsNullOrEmpty(teach))
+            {
+                // The rest of the same call is not lost: task/step/text/manual first, then the request, then done.
+                if (newTask != null || newTotal.HasValue || newStep.HasValue || newText != null || eta.HasValue || !string.IsNullOrWhiteSpace(manual))
+                    Update(newTask, newTotal, newStep, newText, eta, false, null, 0, 0, manual);
+                var tr = Teach(teach, teachWait <= 0 ? 600 : teachWait, teachStart <= 0 ? 20 : teachStart);
+                if (!finish) return tr;
+                var fr = Update(null, null, null, null, null, true, null, 0);
+                return Result.Text(tr.Texts[0] + "\n" + fr.Texts[0], tr.IsError);
+            }
             var now = DateTime.UtcNow;
             lock (Lock)
             {

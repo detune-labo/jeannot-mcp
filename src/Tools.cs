@@ -217,7 +217,7 @@ namespace Jeannot
                     case "sw_inspect": return Reflect.Inspect(Str(a, "target"), Str(a, "as"), Str(a, "filter"), Bool(a, "methods"), Str(a, "save"), Int(a, "limit"));
                     case "sw_call":
                         if (Arr(a, "select") != null) { var e = Sw.SelectSpec(Conn.Doc, Arr(a, "select")); if (e != null) return Result.Fail(e); }
-                        return Reflect.Call(Str(a, "target") ?? "doc", Str(a, "method"), Obj(a, "args"), Obj(a, "set"), Str(a, "save"), Str(a, "as"));
+                        return Reflect.Call(Str(a, "target") ?? "doc", Str(a, "method"), Obj(a, "args") ?? Reflect.Positional(Str(a, "target") ?? "doc", Str(a, "method"), a.ContainsKey("args") ? a["args"] : null), Obj(a, "set"), Str(a, "save"), Str(a, "as"));
                     case "sw_feature": return Reflect.Feature(Str(a, "type"), Str(a, "modify"), Arr(a, "select"), Obj(a, "set"), Arr(a, "calls"), Str(a, "name"));
                     case "sw_sketch": return Model.Sketch(a);
                     case "sw_run": return Model.Run(Str(a, "code"), Str(a, "file"), Int(a, "max"));

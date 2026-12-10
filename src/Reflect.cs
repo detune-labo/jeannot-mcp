@@ -465,6 +465,26 @@ namespace Jeannot
             return Finish(sb, ret, save, mi, outs);
         }
 
+        /// args given as a list ([0] instead of {FilletType:0}): name them after the parameters, in order,
+        /// of the overload with that many inputs. Anything else (or no match) stays null.
+        public static Dictionary<string, object> Positional(string target, string method, object list)
+        {
+            var arr = list as System.Collections.IList;
+            if (arr == null || string.IsNullOrEmpty(method)) return null;
+            object o; try { o = Resolve(target); } catch { return null; }
+            var t = o == null ? null : ComType(o, null);
+            if (t == null) return null;
+            var mi = Methods(t).Where(m => m.Name.Equals(method, StringComparison.OrdinalIgnoreCase))
+                .FirstOrDefault(m => m.GetParameters().Count(p => !p.IsOut) == arr.Count)
+                ?? Methods(t).Where(m => m.Name.Equals(method, StringComparison.OrdinalIgnoreCase))
+                .FirstOrDefault(m => m.GetParameters().Count(p => !p.IsOut) >= arr.Count);
+            if (mi == null) return null;
+            var d = new Dictionary<string, object>();
+            int i = 0;
+            foreach (var p in mi.GetParameters().Where(p => !p.IsOut)) { if (i >= arr.Count) break; d[p.Name] = arr[i++]; }
+            return d;
+        }
+
         static Result Finish(StringBuilder sb, object ret, string save, MethodInfo mi, List<string> outs)
         {
             sb.Append(mi != null && mi.ReturnType == typeof(void) ? "ok" : "-> " + Format(ret, 20));
@@ -507,7 +527,11 @@ namespace Jeannot
                 if (select != null) { var e = Sw.SelectSpec(doc, select); if (e != null) return Result.Fail(e); }
                 def = fm.CreateDefinition(id);
                 if (def == null) return Result.Fail("CreateDefinition(" + enumName + ") returned null: this type is created with an Insert*/Feature* method instead. " +
-                    "Find it with sw_docs_search scope=api and call it with sw_call target=doc/FeatureManager.");
+                    (enumName.IndexOf("Chamfer", StringComparison.OrdinalIgnoreCase) >= 0
+                        ? "Chamfer: sw_call target=doc/FeatureManager method=InsertFeatureChamfer select=<edges> args={Options:0, ChamferType:'swChamferAngleDistance', Width:'1mm', Angle:'45deg'}. "
+                        : enumName.IndexOf("CosmeticThread", StringComparison.OrdinalIgnoreCase) >= 0
+                        ? "Cosmetic thread: sw_call target=doc/FeatureManager method=InsertCosmeticThread3 select=<start circular edge> args={Standard:-2, StandardType:'', Size:'', Diameter:'<minor dia>', EndType:0, Depth:'<length>', Note:'M42x1,5-6g'} (EndType 0 blind, 1 up to next, 2 through). "
+                        : "Find it with sw_docs_search scope=api and call it with sw_call target=doc/FeatureManager. "));
             }
             var t = ComType(def, null);
             var sb = new StringBuilder("definition: " + (t == null ? ComName(def) : t.Name) + "\n");
@@ -517,7 +541,7 @@ namespace Jeannot
                 {
                     object m, a, sv;
                     c.TryGetValue("method", out m); c.TryGetValue("args", out a); c.TryGetValue("save", out sv);
-                    var r = Call("$def", (string)m, a as Dictionary<string, object>, null, sv as string, null);
+                    var r = Call("$def", (string)m, a as Dictionary<string, object> ?? Positional("$def", (string)m, a), null, sv as string, null);
                     sb.Append((string)m).Append(": ").Append(r.Texts[0]).Append('\n');
                     if (r.IsError) { if (existing != null) Release(existing, def, doc); return Result.Fail(sb.ToString()); }
                 }

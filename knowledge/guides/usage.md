@@ -15,7 +15,11 @@ Jeannot does not hard-code operations. It gives four universal mechanisms: **rea
    - `sw_sketch` for sketches (entities + relations + named dimensions in one call),
    - `sw_feature` for features that have a `*FeatureData` object (`CreateDefinition` types: patterns, fillets, sweeps, sheet metal…),
    - `sw_call` for any other method (`target=doc/FeatureManager method=FeatureExtrusion3 args={...}`); missing arguments default to
-     0/false/"" and are listed, so pass only what matters,
+     0/false/"" and are listed, so pass only what matters; `args` may also be a list in parameter order (`[0]`).
+     Types `sw_feature` cannot create are made by an Insert method, e.g. a chamfer: `method=InsertFeatureChamfer
+     select=[{"edge":"circle","diameter":"42mm","all":true}] args={Options:0, ChamferType:'swChamferAngleDistance',
+     Width:'1mm', Angle:'45deg'}`; a cosmetic thread: `InsertCosmeticThread3` with its start edge selected
+     (`args={Standard:-2, Diameter:'<minor Ø>', EndType:0, Depth:'9.6mm', Note:'M42x1,5-6g'}`),
    - `sw_run` (C# 5) for loops, geometry math or many calls at once.
 5. **Verify:** `sw_check` (errors, under/over-defined sketches, DimXpert problems, unfolding, interferences grouped by pair of
    components, dangling annotations on every drawing sheet), `sw_view`

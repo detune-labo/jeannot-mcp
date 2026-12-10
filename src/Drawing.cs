@@ -1253,7 +1253,19 @@ namespace Jeannot
             doc.ClearSelection2(true);
             doc.EditRebuild3();
             var vals = (string[])g.GetFrameValues(1);
-            return Result.Text("frame " + Str(a, "symbol") + " " + string.Join(" ", vals.Where(x => !string.IsNullOrEmpty(x))) + " in " + v.Name + "\n" + Dangling(dwg));
+            // say where it landed: a frame on a dimension without at sits on that dimension's text, and when the
+            // dimension could not be picked by its lines it can land loose, even off the sheet
+            var p = an.GetPosition() as double[];
+            var size = SheetSize(dwg);
+            string where = p == null ? "" : " at " + F(p[0] * 1000) + ", " + F(p[1] * 1000);
+            string warn = "";
+            if (p != null && (p[0] * 1000 < 0 || p[1] * 1000 < 0 || p[0] * 1000 > size[0] || p[1] * 1000 > size[1]))
+                warn = "\nWARNING it landed off the sheet: place it with at=[x,y] (sheet mm), or move it with action edit do=move";
+            else if (LeaderToOrigin(an))
+                warn = "\nWARNING its leader ends at the sheet's 0,0: it is attached to nothing. Delete it (action edit do=delete) and attach it with edge=[x,y,z] or another dim";
+            else if (at == null && a.ContainsKey("dim"))
+                warn = "\nWARNING without at it sits on its dimension's text: give at=[x,y] (it then gets a leader) or move it with action edit";
+            return Result.Text("frame " + Str(a, "symbol") + " " + string.Join(" ", vals.Where(x => !string.IsNullOrEmpty(x))) + " in " + v.Name + where + warn + "\n" + Dangling(dwg));
         }
 
         // ------------------------------------------------------------------ assembly drawings, title block, colour
@@ -1316,10 +1328,8 @@ namespace Jeannot
             Redraw(doc);
             int n = made == null ? 0 : made.Length;
             // compare with the parts list: a part without a balloon is told
-            int rows = 0;
-            var bom = (doc.Extension.GetAnnotations() as object[] ?? new object[0]).Cast<Annotation>()
-                .Select(x => x.GetSpecificAnnotation() as TableAnnotation).FirstOrDefault(t => t != null && t.Type == (int)swTableAnnotationType_e.swTableAnnotation_BillOfMaterials);
-            if (bom != null) rows = bom.RowCount - 1;     // one header row
+            // (Extension.GetAnnotations does not return tables: the BOM is read from its feature)
+            int rows = BomRows(doc);
             return Result.Text(n + " balloon(s) in " + v.Name + " (one per part, numbered as the BOM)"
                 + (rows > n ? "; the BOM has " + rows + " rows: the other parts are not visible in this view (balloon them in another view)" : "")
                 + "\n" + Dangling(dwg));
@@ -1422,12 +1432,11 @@ namespace Jeannot
                     }
                 }
                 catch { }
-                if (major == 0)
-                {
-                    var mm = Regex.Match(d.ThreadCallout, @"M\s*(\d+(?:[.,]\d+)?)");
-                    if (mm.Success) major = double.Parse(mm.Groups[1].Value.Replace(',', '.'), Inv);
-                }
-                if (Math.Abs(major - dia) < 0.01) return d.ThreadCallout;
+                // the start edge can be a chamfer's (Ø40 on an M42): the callout's own size counts too
+                double named = 0;
+                var mm = Regex.Match(d.ThreadCallout, @"M\s*(\d+(?:[.,]\d+)?)");
+                if (mm.Success) named = double.Parse(mm.Groups[1].Value.Replace(',', '.'), Inv);
+                if (Math.Abs(major - dia) < 0.01 || Math.Abs(named - dia) < 0.01) return d.ThreadCallout;
             }
             return null;
         }
@@ -1935,13 +1944,18 @@ namespace Jeannot
                 var got = sm.GetSelectedObject6(1, -1) as DisplayDimension;
                 if (got != null && Math.Abs(Val(got) - Val(d)) < 1e-3) return true;
             }
-            // every point lands on another dimension (lines shared with a neighbour): select the annotation itself
-            doc.ClearSelection2(true);
-            if (((Annotation)d.GetAnnotation()).Select3(false, null))
-            {
-                var got = sm.GetSelectedObject6(1, -1) as DisplayDimension;
-                if (got != null && Math.Abs(Val(got) - Val(d)) < 1e-3) return true;
-            }
+            // every point lands on another dimension (lines shared with a neighbour): select it by name, still with a
+            // point (Annotation.Select3 selects it with no point and a frame or datum then lands loose at the sheet's 0,0)
+            string nm = null;
+            try { nm = d.GetNameForSelection(); } catch { }
+            if (!string.IsNullOrEmpty(nm))
+                foreach (var p in pts)
+                {
+                    doc.ClearSelection2(true);
+                    if (!doc.Extension.SelectByID2(nm, "DIMENSION", p[0], p[1], 0, false, 0, null, 0)) continue;
+                    var got = sm.GetSelectedObject6(1, -1) as DisplayDimension;
+                    if (got != null && Math.Abs(Val(got) - Val(d)) < 1e-3) return true;
+                }
             doc.ClearSelection2(true);
             err = "the dimension " + F(Val(d)) + " could not be selected on its lines in " + v.Name;
             return false;
@@ -2090,6 +2104,43 @@ namespace Jeannot
             if (int.TryParse(s.Trim(), NumberStyles.Integer, Inv, out n) && n >= 1 && n <= views.Count) return views[n - 1];
             err = "no view '" + s + "'. Views: " + string.Join(", ", views.Select((v, i) => (i + 1) + " '" + v.Name + "'"));
             return null;
+        }
+
+        /// Data rows of the drawing's parts list (0 if none): from the BOM feature (it may sit under a sheet in the tree).
+        static int BomRows(ModelDoc2 doc)
+        {
+            int rows = 0;
+            var stack = new Stack<Feature>();
+            for (var f = doc.FirstFeature() as Feature; f != null; f = f.GetNextFeature() as Feature) stack.Push(f);
+            while (stack.Count > 0)
+            {
+                var f = stack.Pop();
+                if (f.GetTypeName2() == "BomFeat")
+                {
+                    var bf = f.GetSpecificFeature2() as BomFeature;
+                    foreach (var ta in ((object[])(bf == null ? null : bf.GetTableAnnotations()) ?? new object[0]).OfType<TableAnnotation>())
+                        rows = Math.Max(rows, ta.RowCount - 1);     // one header row
+                }
+                for (var s = f.GetFirstSubFeature() as Feature; s != null; s = s.GetNextSubFeature() as Feature) stack.Push(s);
+            }
+            return rows;
+        }
+
+        /// A leader that ends at the sheet's 0,0: the annotation was attached to a selection without a point (attached to nothing).
+        static bool LeaderToOrigin(Annotation an)
+        {
+            try
+            {
+                for (int i = 0; i < an.GetLeaderCount(); i++)
+                {
+                    var pts = an.GetLeaderPointsAtIndex(i) as double[];
+                    if (pts == null) continue;
+                    for (int k = 0; k + 2 < pts.Length; k += 3)
+                        if (Math.Abs(pts[k]) < 1e-5 && Math.Abs(pts[k + 1]) < 1e-5) return true;
+                }
+            }
+            catch { }
+            return false;
         }
 
         static double[] SheetSize(DrawingDoc dwg)

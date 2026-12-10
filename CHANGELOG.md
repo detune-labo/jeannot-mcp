@@ -1,6 +1,23 @@
 # Changelog
 
 ## 0.3.0 — unreleased
+- **Found by the final regression (flange and shaft-pulley assembly built from scratch with the tools, 10/12):**
+  - `sw_toolbox` bearings without a cage came out with one ball: once the races are bodies of their own, the balls'
+    feature pattern has nothing to merge into and fails. Such a pattern is now made again as a body pattern with the same
+    axis, count and spacing, its name and dimension names kept so the master's equations still drive it; the part is
+    checked again after the races are separated and never saved broken (it was, and a second `make` of the size failed).
+  - `sw_drawing frame dim=`: when a dimension's lines are shared with a neighbour, the fallback selected it without a
+    point and the frame landed loose at the sheet's 0,0 (its leader there). It is now selected by name with a point;
+    `frame` says where it landed and warns when it is off the sheet, hangs from 0,0, or sits on its dimension's text.
+  - `sw_drawing annotations` shows the thread callout also when the cosmetic thread starts on a chamfer's edge (Ø40 on
+    an M42): the callout's own size is compared too.
+  - `sw_drawing balloons` read the parts list's rows from the wrong place and never warned of parts left without a
+    balloon (the key of the assembly); the rows now come from the BOM feature.
+  - `sw_progress` with `teach` and other fields in one call (task, step, done) dropped all but the request; they are
+    now applied in order: the rest, the request, then done.
+  - `sw_call` and the `calls` of `sw_feature` take `args` as a list in parameter order (`[0]` for `Initialize(FilletType)`),
+    besides `{name: value}`.
+  - `sw_feature` with a type created by an Insert method (chamfer, cosmetic thread) names the exact call to make.
 - **Corrections by hand are listed, not lost** (user's request 10/12): what Jeannot cannot finish alone goes to a list at
   the top of the task report and in the answer to `sw_progress done`, for a person to check: dimensions `sw_drawing`
   found no free place for, a demonstration nobody answered, or anything the agent adds with `sw_progress manual=`.

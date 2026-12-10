@@ -177,6 +177,10 @@ Tool "sw_sketch" '{"entities":[{"id":"o","circle":[0,0,30]},{"id":"i","circle":[
 Tool "sw_call" '{"target":"doc/FeatureManager","method":"FeatureExtrusion3","select":[{"name":"Disc"}],"args":{"Sd":true,"T1":"swEndCondBlind","D1":"10mm","Merge":true,"UseFeatScope":true,"UseAutoSelect":true}}' | Out-Null
 $o = Tool "sw_file" '{"action":"save","path":"disc.SLDPRT"}'
 Check "saved in the temporary workspace" ($o -match [regex]::Escape($ws)) $o
+$o = Tool "sw_call" '{"target":"doc/SelectionManager","method":"GetSelectedObjectCount2","args":[-1]}'
+Check "sw_call: args as a list are named after the parameters, in order" ($o -match "-> \d" -and $o -notmatch "Give args") $o
+$o = Tool "sw_feature" '{"type":"swFmChamfer"}'
+Check "sw_feature chamfer: refused with the exact Insert method to call" ($LASTEXITCODE -ne 0 -and $o -match "InsertFeatureChamfer") $o
 $o = Tool "sw_sketch" '{"face":[{"face":"plane","largest":true}],"units":"mm","name":"OnFace","entities":[{"id":"c","circle":[0,0,25]}],"relations":[["coincident","c.center","origin"]],"dims":[{"of":["c"],"value":50}]}'
 Check "sw_sketch on a face chosen by shape" ($o -match "OnFace: FullyConstrained") $o
 $o = Tool "sw_dimxpert" '{"action":"defaults","flatness":0.02,"perpendicularity":0.05,"runout":0.04}'
@@ -248,6 +252,15 @@ if (-not $tbData) { "SKIP Toolbox data not found: $o" } else {
     $o = Tool "sw_check" "{}"
     Check "the master's own under-defined sketch is reported apart, not as a problem" ($o -match "OK: no problems found" -and $o -match "not counted: .*Clipboard.* Toolbox master") $o
     Check "bearing: the races are bodies of their own, the balls are named rolling elements" ($bear -match "races .*InnerRace.* made as bodies of their own; rolling elements: \w+") $bear
+    # without a cage the balls touch nothing once the races are apart: their feature pattern left one ball (11/12)
+    $o = Tool "sw_toolbox" '{"action":"make","standard":"ISO","part":"Radial Ball  ISO 15","size":"1025","Display":"Detailed","Cage":"No cage","path":"Toolbox/Bearing no cage.SLDPRT"}'
+    Check "bearing without cage: the balls' pattern made again as a body pattern" ($o -match "rolling elements patterned as bodies: BallsDetailed" -and $o -notmatch "rebuild errors") $o
+    $o = Tool "sw_measure" '{}'
+    Check "bearing without cage: 2 races + 14 balls as solid bodies" ($o -match "solid bodies 16\b") $o
+    $o = Tool "sw_check" '{}'
+    Check "bearing without cage: no rebuild error (the master's equations drive the new pattern)" ($o -match "OK: no problems found") $o
+    $o = Tool "sw_toolbox" '{"action":"make","standard":"ISO","part":"Radial Ball  ISO 15","size":"1025","Display":"Detailed","Cage":"No cage","path":"Toolbox/Bearing no cage.SLDPRT"}'
+    Check "the same size made again reuses its configuration (it failed with rebuild errors)" ($o -match "updated configuration" -and $o -notmatch "rebuild errors") $o
     # a section through two balls (centres at y = +-18, z = 0): the races hatched, the balls not (ISO/IRAM)
     $bp = [regex]::Match($bear, 'saved (.+?\.SLDPRT)').Groups[1].Value
     Tool "sw_drawing" ('{"action":"new","size":"A4","scale":"2:1","model":' + ($bp | ConvertTo-Json) + ',"views":[{"view":"front","at":[100,200]}]}') | Out-Null
@@ -287,6 +300,8 @@ if (-not $tbData) { "SKIP Toolbox data not found: $o" } else {
     Check "BOM: 2 rows with the Toolbox descriptions" ($o -match "BOM with 2 row" -and $o -match "(Hexagon head bolt|Tornillo de cabeza hexagonal) ISO 4014 - M8 x 40" -and $o -match "(Hexagon nut|Tuerca hexagonal) ISO 4032 - M8") $o
     $o = Tool "sw_drawing" '{"action":"balloons","view":1}'
     Check "balloons: one per part" ($o -match "^2 balloon") $o
+    $o = Tool "sw_drawing" '{"action":"balloons","view":1}'
+    Check "balloons compares with the parts list's rows (read from the BOM feature)" ($o -match "the BOM has 2 rows") $o
     Tool "sw_file" '{"action":"close","all":true,"discard":true}' | Out-Null
     Clear-Ws
 }
@@ -321,6 +336,10 @@ $o = Tool "sw_drawing" '{"action":"arrange","view":1}'
 Check "dimensions arranged" ($o -match "dimension\(s\) arranged" -and $o -notmatch "NOT arranged") $o
 $o = Tool "sw_drawing" '{"action":"frame","view":1,"symbol":"perpendicularity","tol":"0.08","diameter":true,"mmc":true,"datums":["A"],"dim":20,"at":[300,230]}'
 Check "frame on the dimension 20 (picked on its own lines), with a leader" ($o -match "frame perpendicularity 0,08 A" -and $o -match "no dangling") $o
+Check "frame: where it landed is said" ($o -match " at \d+(\.\d+)?, \d+(\.\d+)?" -and $o -notmatch "WARNING") $o
+$o = Tool "sw_drawing" '{"action":"frame","view":1,"symbol":"flatness","tol":"0.07","dim":60}'
+Check "frame on a dimension without at: warned that it sits on the dimension's text" ($o -match "WARNING without at it sits on its dimension's text") $o
+Tool "sw_drawing" '{"action":"edit","kind":"frame","match":"0,07","do":"delete"}' | Out-Null
 $o = Tool "sw_drawing" '{"action":"frame","view":2,"symbol":"parallelism","tol":"0.05","datums":["A"],"edge":[0,20,10],"at":[150,250]}'
 Check "parallelism frame on an edge, decimal comma" ($o -match "frame parallelism 0,05 A" -and $o -match "no dangling") $o
 $o = Tool "sw_drawing" '{"action":"datum","view":2,"label":"D","edge":[0,20,0],"at":[90,240]}'

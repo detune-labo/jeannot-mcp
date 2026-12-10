@@ -176,6 +176,13 @@ Check "OK button pressed" (Press 0) ""
 Start-Sleep -Milliseconds 800
 Check "OK hides it" (-not [JW]::IsWindowVisible($h)) ""
 
+"== task, teach and done in one call (a client may send them together)"
+$o = Call "sw_progress" '{"task":"one call","total":1,"teach":"test: one call, nobody answers","teach_start_s":3,"done":true}'
+Check "the task starts, the request waits, then done writes the report" ($o -match "within 3 s" -and $o -match "Progress: done" -and $o -match "one call, nobody answers" -and $o -match "Report for the user: (.+\.html)") $o
+Check "the report is the new task's" ($Matches[1] -match "one-call") $o
+Start-Sleep -Seconds 1
+Press 0 | Out-Null
+
 $p.StandardInput.Close(); $p.WaitForExit(5000) | Out-Null
 Remove-Item $reports -Recurse -Force -ErrorAction SilentlyContinue
 if ($posSaved -ne $null) { [IO.File]::WriteAllText($posFile, $posSaved) } else { Remove-Item $posFile -ErrorAction SilentlyContinue }

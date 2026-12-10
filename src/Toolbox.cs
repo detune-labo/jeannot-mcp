@@ -348,7 +348,14 @@ namespace Jeannot
                     fpm.Add3("IsFastener", (int)swCustomInfoType_e.swCustomInfoText, "1", (int)swCustomPropertyAddOption_e.swCustomPropertyReplaceValue);
                 if (inherited.Count > 0)
                     fpm.Add3(MasterSketchesProperty, (int)swCustomInfoType_e.swCustomInfoText, string.Join(";", inherited), (int)swCustomPropertyAddOption_e.swCustomPropertyReplaceValue);
-                if (master.IndexOf("bearing", StringComparison.OrdinalIgnoreCase) >= 0) sb.Append(SplitRaces(doc, fpm));
+                if (master.IndexOf("bearing", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    sb.Append(SplitRaces(doc, fpm));
+                    // separating the races changes the model: never save it broken (it was, with the balls' pattern)
+                    var after = Sw.Features(doc).Where(f => { bool w2; return f.GetErrorCode2(out w2) != 0 && !w2; }).Select(f => f.Name).ToList();
+                    if (after.Count > 0)
+                        return Result.Fail(sb + "rebuild errors after separating the races in " + string.Join(", ", after) + ": not saved.");
+                }
             }
 
             // first configuration made: drop the master's own configurations
@@ -433,12 +440,79 @@ namespace Jeannot
             }
             if (races.Count == 0) return "bearing: no race feature to separate; a section will hatch the rolling elements\n";
             doc.ForceRebuild3(false);
+            string fixedPatterns = BodyPatterns(doc);
             var bodies = ((object[])((PartDoc)doc).GetBodies2((int)swBodyType_e.swSolidBody, true) ?? new object[0]).Cast<Body2>().Select(b => b.Name).ToList();
             var rolling = bodies.Where(n => n.IndexOf("Race", StringComparison.OrdinalIgnoreCase) < 0).ToList();
             if (rolling.Count > 0)
                 fpm.Add3(RollingProperty, (int)swCustomInfoType_e.swCustomInfoText, string.Join(";", rolling), (int)swCustomPropertyAddOption_e.swCustomPropertyReplaceValue);
             return "bearing: races " + string.Join(", ", races) + " made as bodies of their own; rolling elements: " + string.Join(", ", rolling)
-                + " (left unhatched in drawing sections)\n";
+                + " (left unhatched in drawing sections)\n" + fixedPatterns;
+        }
+
+        /// With the races apart, the pattern of the rolling element no longer merges into a race: its instances would be
+        /// disjoint, and a feature pattern then fails (only the seed ball is left). Each failing circular pattern is made
+        /// again as a body pattern with the same axis, count and spacing, keeping its name and its dimensions' names, so
+        /// the master's equations (Count@BallsDetailed, Angle@BallsDetailed) drive it as before; they are then re-entered.
+        static string BodyPatterns(ModelDoc2 doc)
+        {
+            var pd = (PartDoc)doc;
+            var fm = doc.FeatureManager;
+            var sm = (SelectionMgr)doc.SelectionManager;
+            var done = new List<string>();
+            foreach (var f in Sw.Features(doc).Where(x => x.GetTypeName2() == "CirPattern" && !x.IsSuppressed()).ToList())
+            {
+                bool warn;
+                if (f.GetErrorCode2(out warn) == 0 || warn) continue;
+                var d = f.GetDefinition() as CircularPatternFeatureData;
+                if (d == null || !d.AccessSelections(doc, null)) continue;
+                var seeds = ((object[])d.PatternFeatureArray ?? new object[0]).OfType<Feature>().Select(x => x.Name).ToList();
+                object axis = d.Axis;
+                int count = d.TotalInstances; double spacing = d.Spacing; bool equal = d.EqualSpacing, reverse = d.ReverseDirection;
+                d.ReleaseSelectionAccess();
+                var axisFeature = axis as Feature;
+                var seedBodies = ((object[])pd.GetBodies2((int)swBodyType_e.swSolidBody, true) ?? new object[0]).Cast<Body2>()
+                    .Where(b => seeds.Contains(b.Name)).ToList();
+                if (axisFeature == null || seedBodies.Count == 0) continue;
+                // the dimensions' names: an integer one (the count) and an angle
+                string countName = null, angleName = null;
+                for (var dd = f.GetFirstDisplayDimension() as DisplayDimension; dd != null; dd = f.GetNextDisplayDimension(dd) as DisplayDimension)
+                {
+                    var dm = dd.GetDimension2(0);
+                    if (dm.GetType() == (int)swDimensionParamType_e.swDimensionParamTypeInteger) countName = dm.Name; else angleName = dm.Name;
+                }
+                string name = f.Name;
+                doc.ClearSelection2(true);
+                if (!f.Select2(false, 0) || !doc.Extension.DeleteSelection2(0)) continue;
+                doc.ClearSelection2(true);
+                var sdAxis = sm.CreateSelectData(); sdAxis.Mark = 1;
+                axisFeature.Select2(false, 1);
+                foreach (var b in seedBodies) { var sd = sm.CreateSelectData(); sd.Mark = 256; b.Select2(true, sd); }
+                var nd = fm.CreateDefinition((int)swFeatureNameID_e.swFmCirPattern) as CircularPatternFeatureData;
+                if (nd == null) continue;
+                nd.TotalInstances = count; nd.Spacing = spacing; nd.EqualSpacing = equal; nd.ReverseDirection = reverse;
+                nd.BodyPattern = true; nd.GeometryPattern = false;
+                var nf = fm.CreateFeature(nd) as Feature;
+                doc.ClearSelection2(true);
+                if (nf == null) continue;
+                nf.Name = name;
+                for (var dd = nf.GetFirstDisplayDimension() as DisplayDimension; dd != null; dd = nf.GetNextDisplayDimension(dd) as DisplayDimension)
+                {
+                    var dm = dd.GetDimension2(0);
+                    string want = dm.GetType() == (int)swDimensionParamType_e.swDimensionParamTypeInteger ? countName : angleName;
+                    if (!string.IsNullOrEmpty(want)) dm.Name = want;
+                }
+                // equations naming the old pattern broke when it was deleted: enter them again
+                var em = doc.GetEquationMgr();
+                for (int i = 0; i < em.GetCount(); i++)
+                {
+                    string eq = em.get_Equation(i);
+                    if (eq.Contains("@" + name + "\"")) em.set_Equation(i, eq);
+                }
+                done.Add(name);
+            }
+            if (done.Count == 0) return "";
+            doc.ForceRebuild3(false);
+            return "rolling elements patterned as bodies: " + string.Join(", ", done) + "\n";
         }
 
         static bool Spanish()
