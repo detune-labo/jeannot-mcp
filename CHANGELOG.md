@@ -5,12 +5,18 @@
   - `sw_drawing datum dim= at=` left the triangle floating mid-dimension over the arrow when `at` moved the box (SOLIDWORKS
     keeps the triangle where the dimension was picked). The dimension is now picked at the end nearest `at`, the triangle
     rests on that extension line, the box goes outside in line with the dimension, and the result is checked; a box that
-    lands on another annotation is reported.
+    lands on another annotation is reported. The dimension is picked exactly at its arrow's tip (SOLIDWORKS puts the
+    triangle where the dimension was picked: 1 mm inside left it across the line), and a dimension with its arrows outside
+    gets them inside (the outer arrow pointed at the triangle).
+  - Checks are strict: a triangle more than 0.3 mm off its extension line is reported, and so is an outer arrow pointing at it.
   - New datum checks in `sw_check` (drawings), `annotations`, `arrange` and `datum`: a triangle floating on a dimension line,
     a box on the inner side of its dimension, a DimXpert datum still on a cylinder's surface (the leader "Dimension" edit not
     done in the part: now readable on the drawing), and a datum letter or frame present twice (drawn on the drawing and
     imported from DimXpert).
   - Recipe `dimxpert-datum-on-dimension` and the usage guide: how it must look, how it is checked, the trap.
+- `sw_drawing annotations source=model`: a section just made got no model dimension and the front view took them all
+  (the import rebuilt the drawing after drawing it again, which left the section undrawn). The drawing is now rebuilt
+  first and then drawn.
 
 ## 0.3.0 — 2026-12-11
 - **Found by the final regression (flange and shaft-pulley assembly built from scratch with the tools, 10/12):**

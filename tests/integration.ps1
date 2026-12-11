@@ -331,6 +331,7 @@ Check "when some stay out, it names the standard view that would take them" ($o 
 $o = Tool "sw_drawing" '{"action":"annotations","source":"model","dims":[60,20,10,99]}'
 Check "model dimensions inserted" ($o -match "Vista[^:]*: [1-9]\d* annotation\(s\) added") $o
 Check "dims filter keeps the values asked for and names the missing one" ($o -match "dims filter: kept .*60" -and $o -match "NOT found: 99") $o
+Check "the section just made gets its model dimensions (the 10 is only there)" ($o -match "kept [^;]*\b10\b") $o
 Check "the hidden-face check runs on the imported dimensions" ($o -notmatch "hidden-face check skipped|Exception") $o
 $o = Tool "sw_drawing" '{"action":"arrange","view":1}'
 Check "dimensions arranged" ($o -match "dimension\(s\) arranged" -and $o -notmatch "NOT arranged") $o
@@ -356,6 +357,11 @@ Check "sw_check: a datum placed by the tool raises no datum warning" ($o -notmat
 Tool "sw_drawing" '{"action":"edit","kind":"datum","match":"E","do":"move","by":[0,-90]}' | Out-Null
 $o = Tool "sw_check" '{}'
 Check "sw_check: a datum box moved to the inner side of its dimension is reported" ($o -match "WARNING datum E .*(box is on the inner side|floats on)") $o
+Tool "sw_drawing" '{"action":"edit","kind":"datum","match":"E","do":"delete"}' | Out-Null
+# arrows outside the extension lines would point at the triangle from outside (an hourglass): the tool sets them inside
+Tool "sw_run" '{"code":"var dw=(DrawingDoc)doc; foreach(object so in (object[])dw.GetViews()) foreach(object vo in (object[])so){ var v=(View)vo; for(var d=v.GetFirstDisplayDimension5() as DisplayDimension; d!=null; d=d.GetNext5() as DisplayDimension) if(Math.Abs(d.GetDimension2(0).SystemValue-0.06)<1e-6) d.ArrowSide=1; } doc.EditRebuild3();"}' | Out-Null
+$o = Tool "sw_drawing" '{"action":"datum","view":2,"label":"E","dim":60,"at":[176,215]}'
+Check "datum on a dimension with its arrows outside: arrows set inside, triangle on the line" ($o -match "arrows set inside" -and $o -match "triangle on the extension line at") $o
 Tool "sw_drawing" '{"action":"edit","kind":"datum","match":"E","do":"delete"}' | Out-Null
 $o = Tool "sw_drawing" '{"action":"note","text":"NOTAS:\n1. COTAS EN mm.","at":[25,60]}'
 Check "general note on the sheet" ($o -match "note .+ at 25, 60 \(2 line") $o

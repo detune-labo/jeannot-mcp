@@ -614,6 +614,9 @@ namespace Jeannot
             string source = (Str(a, "source") ?? "dimxpert").ToLowerInvariant();
             var sb = new StringBuilder();
             doc.ForceRebuild3(false);     // without a full rebuild the import brings nothing (recipe/drawings)
+            // and drawn after it: a view not drawn since the last rebuild (a section just made) takes no model dimension
+            // (null), and the next view takes them instead (the section's 60 and 10 went to the front view)
+            Redraw(doc);
             var before = views.ToDictionary(v => v.Name, v => v.GetAnnotationCount());
             var oldDims = new HashSet<string>(views.SelectMany(v => Dims(v)).Select(d => ((Annotation)d.GetAnnotation()).GetName() + "@" + ((Annotation)d.GetAnnotation()).Owner));
             // SOLIDWORKS sometimes inserts nothing into a view that is not drawn yet (a section just made: no error, null),
@@ -658,8 +661,8 @@ namespace Jeannot
                 }
                 // SOLIDWORKS finishes the previous insertion on its own time: a moment, then again
                 System.Threading.Thread.Sleep(500 * (retry + 1));
-                Redraw(doc);
                 doc.ForceRebuild3(false);
+                Redraw(doc);   // after the rebuild: a rebuild after the redraw left the view undrawn again (nothing inserted)
                 empty = empty.Where(v => !import(v)).ToList();
                 if (dbgImport != null) dbgImport.Append("import retry " + (retry + 1) + ": still empty " + string.Join(", ", empty.Select(v => v.Name)) + "\n");
             }
@@ -1217,6 +1220,7 @@ namespace Jeannot
             // the box moves: so the end is chosen first (nearest `at`), the dimension picked there, and the box moved
             // only outwards along the dimension line.
             double[] tip = null, u = null;
+            DisplayDimension dimOn = null;
             string where = "";
             object o;
             if (a.TryGetValue("dim", out o) && o != null)
@@ -1224,6 +1228,7 @@ namespace Jeannot
                 var dd = FindDimArg(v, a, out err);
                 if (dd == null) return Result.Fail(err);
                 var tips = Tips(dd);
+                dimOn = dd;
                 if (tips != null)
                 {
                     int end = at != null
@@ -1233,7 +1238,9 @@ namespace Jeannot
                     var other = tips[1 - end];
                     double L = Dist(tip, other);
                     u = new[] { (tip[0] - other[0]) / L, (tip[1] - other[1]) / L };
-                    if (!PickDimAt(doc, dwg, v, dd, (tip[0] - u[0] * 1) / 1000, (tip[1] - u[1] * 1) / 1000) && !SelectDim(doc, dwg, v, dd, out err))
+                    // picked exactly at the arrow's tip: the triangle rests where the dimension was picked (1 mm inside put it across the line)
+                    if (!PickDimAt(doc, dwg, v, dd, tip[0] / 1000, tip[1] / 1000) && !PickDimAt(doc, dwg, v, dd, (tip[0] - u[0] * 0.1) / 1000, (tip[1] - u[1] * 0.1) / 1000)
+                        && !SelectDim(doc, dwg, v, dd, out err))
                         return Result.Fail(err);
                 }
                 else if (!SelectDim(doc, dwg, v, dd, out err)) return Result.Fail(err);
@@ -1254,6 +1261,13 @@ namespace Jeannot
                     if (side > 0.5 || along < 6) where = " (box put outside the extension line, in line with the dimension: ISO 5459)";
                 }
                 an.SetPosition2((tip[0] + u[0] * d) / 1000, (tip[1] + u[1] * d) / 1000, 0);
+                // an arrow outside the extension line would point at the triangle from the same side (an hourglass):
+                // the dimension's arrows go inside
+                if (ArrowOutsideAt(dimOn, tip, u))
+                {
+                    dimOn.ArrowSide = (int)swDimensionArrowsSide_e.swDimArrowsInside;
+                    where += " (the dimension's arrows set inside: the outer one pointed at the triangle)";
+                }
             }
             else if (at != null) an.SetPosition2(at[0] / 1000, at[1] / 1000, 0);
             doc.ClearSelection2(true);
@@ -1263,7 +1277,7 @@ namespace Jeannot
             if (tip != null)
             {
                 var tri = TriangleBase(an);
-                on = tri != null && Dist(tri, tip) < 1.2 ? ", triangle on the extension line at " + F(tip[0]) + ", " + F(tip[1])
+                on = tri != null && Dist(tri, tip) < 0.3 ? ", triangle on the extension line at " + F(tip[0]) + ", " + F(tip[1])
                     : "\nWARNING the triangle did not land on the dimension's extension line at " + F(tip[0]) + ", " + F(tip[1]) + ": check it zoomed in (sw_view region)";
             }
             // its box must not sit on another annotation's line or text (the part's edges are not checked: in a section
@@ -1321,6 +1335,23 @@ namespace Jeannot
                 if (!tips.Any(q => Dist(q, p) < 0.1)) tips.Add(p);
             }
             return tips.Count == 2 && Dist(tips[0], tips[1]) > 0.5 ? tips.ToArray() : null;
+        }
+
+        /// Whether the dimension's line runs on past this end (arrows outside): a datum triangle there meets the arrow.
+        static bool ArrowOutsideAt(DisplayDimension d, double[] tip, double[] uOut)
+        {
+            var data = d.GetDisplayData() as DisplayData;
+            if (data == null) return false;
+            for (int i = 0; i < data.GetLineCount(); i++)
+            {
+                var l = data.GetLineAtIndex3(i) as double[];
+                if (l == null || l.Length < 10) continue;
+                var a = new[] { l[4] * 1000, l[5] * 1000 }; var b = new[] { l[7] * 1000, l[8] * 1000 };
+                foreach (var pr in new[] { new[] { a, b }, new[] { b, a } })
+                    if (Dist(pr[0], tip) < 0.2 && (pr[1][0] - tip[0]) * uOut[0] + (pr[1][1] - tip[1]) * uOut[1] > 0.5
+                        && Math.Abs((pr[1][0] - tip[0]) * -uOut[1] + (pr[1][1] - tip[1]) * uOut[0]) < 0.2) return true;
+            }
+            return false;
         }
 
         /// The middle of a datum triangle's base (sheet mm): its first two corners.
@@ -1394,12 +1425,16 @@ namespace Jeannot
                         string redo = dx ? "delete it in this view and import again (action annotations)" : "delete it and use action datum dim=" + Val(x.D).ToString(Inv) + " with at= on the side wanted";
                         var tip = Dist(b, p) <= Dist(b, q) ? p : q;
                         var oth = tip == p ? q : p;
-                        if (Dist(b, tip) > 1.2)
+                        if (Dist(b, tip) > 0.3)
                         {
                             sb.Append("WARNING datum " + label + " in '" + v.Name + "' (" + src + "): its triangle floats on " + dimName + ", "
                                 + F(Dist(b, tip)) + " mm off the extension line at " + F(tip[0]) + ", " + F(tip[1]) + " (ISO 5459: it rests on the extension line): " + redo + "\n");
                             break;
                         }
+                        double lo = Dist(tip, oth);
+                        if (ArrowOutsideAt(x.D, tip, new[] { (tip[0] - oth[0]) / lo, (tip[1] - oth[1]) / lo }))
+                            sb.Append("WARNING datum " + label + " in '" + v.Name + "' (" + src + "): " + dimName + " has its arrow outside the extension line"
+                                + " where the triangle rests, pointing at it: set the dimension's arrows inside (action datum does it)\n");
                         var pos = an.GetPosition() as double[];
                         if (pos != null)
                         {

@@ -24,7 +24,10 @@ A datum imported before the edit keeps its old leader: delete it in the view and
 ## Trap: a datum drawn on the drawing (`InsertDatumTag2` on a dimension) and its box moved
 SOLIDWORKS puts the triangle at the end of the dimension nearest the point the dimension was picked at, and leaves it there
 when the box is moved (`SetPosition2`) or when the dimension is moved later: the triangle then floats mid-dimension over
-the arrow (found on a flange drawing, 11/12). `sw_drawing datum dim= at=` picks the dimension at the end nearest `at` and
+the arrow (found on a flange drawing, 11/12). The triangle lands exactly where the dimension was picked: 1 mm inside the end puts it across the extension line. And
+when the dimension's arrows are outside, the outer arrow points at the triangle (an hourglass): set them inside
+(`DisplayDimension.ArrowSide = swDimArrowsInside`). `sw_drawing datum dim= at=` picks the dimension exactly at the arrow's
+tip of the end nearest `at`, sets outside arrows inside, and
 moves the box only outwards along the dimension line (0.3.1).
 
 ## Tried through the API, none works
