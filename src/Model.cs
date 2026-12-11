@@ -1175,6 +1175,7 @@ namespace Jeannot
                     return d == null ? Result.Fail("NewDocument failed (check the default template in Tools > Options > Default Templates).")
                                      : Result.Text("new " + (kind ?? "part") + ": " + d.GetTitle() + (units != null ? " (" + units + ")" : ""));
                 case "open": return Open(app, Config.Resolve(path), readOnly);
+                case "info": return Info(app, Config.Resolve(path));
                 case "save": return Save(path, copy);
                 case "close":
                     {
@@ -1254,10 +1255,74 @@ namespace Jeannot
                 if (ro) op |= (int)swOpenDocOptions_e.swOpenDocOptions_ReadOnly;
                 doc = app.OpenDoc6(path, type, op, "", ref err, ref warn);
             }
-            if (doc == null) return Result.Fail("Could not open (error " + (swFileLoadError_e)err + "): " + path);
+            if (doc == null) return Result.Fail("Could not open (error " + Flags(typeof(swFileLoadError_e), err) + "): " + path + VersionNote(app, path));
             app.ActivateDoc3(doc.GetTitle(), false, (int)swRebuildOnActivation_e.swDontRebuildActiveDoc, ref err);
             Conn.SetCurrent(doc);
-            return Result.Text("opened " + doc.GetTitle() + (doc.IsOpenedReadOnly() ? " [read-only]" : "") + (warn != 0 ? " (warnings " + warn + ")" : ""));
+            bool future = false;
+            try { future = doc.Extension.IsFutureVersion(); } catch { }
+            return Result.Text("opened " + doc.GetTitle() + (doc.IsOpenedReadOnly() ? " [read-only]" : "")
+                + (future ? " [saved with a newer SOLIDWORKS" + VersionNote(app, path) + ": view only, it cannot be rebuilt, changed or saved here]" : "")
+                + (warn != 0 ? " (warnings: " + Flags(typeof(swFileLoadWarning_e), warn) + ")" : ""));
+        }
+
+        /// File format version of a file on disk, from its version history (no opening): format 19000 = SOLIDWORKS 2026.
+        static int FileFormat(SldWorks app, string path)
+        {
+            try
+            {
+                var h = app.VersionHistory(path) as object[];
+                if (h == null || h.Length == 0) return 0;
+                int best = 0;
+                foreach (var x in h)
+                {
+                    var t = Convert.ToString(x, CultureInfo.InvariantCulture);
+                    int b = t.IndexOf('[');
+                    int n;
+                    if (int.TryParse(b > 0 ? t.Substring(0, b) : t, NumberStyles.Integer, CultureInfo.InvariantCulture, out n) && n > best) best = n;
+                }
+                return best;
+            }
+            catch { return 0; }
+        }
+
+        static string Year(int format) { return format >= 1000 ? "~" + (2007 + format / 1000).ToString(CultureInfo.InvariantCulture) : "?"; }
+
+        static string VersionNote(SldWorks app, string path)
+        {
+            int f = FileFormat(app, path), mine = app.GetLatestSupportedFileVersion();
+            if (f == 0) return "";
+            return f > mine ? " (file format " + f + ", SOLIDWORKS " + Year(f) + "; this one reads up to " + mine + ", " + Year(mine) + ")" : "";
+        }
+
+        /// What a file is before opening it: format version against the installed SOLIDWORKS, type, and the files it needs.
+        static Result Info(SldWorks app, string path)
+        {
+            if (string.IsNullOrEmpty(path) || !File.Exists(path)) return Result.Fail("No such file: " + path);
+            var sb = new StringBuilder();
+            var fi = new FileInfo(path);
+            sb.Append(Path.GetFileName(path) + ": " + fi.Length.ToString(CultureInfo.InvariantCulture) + " bytes, modified "
+                + fi.LastWriteTime.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture) + (Config.IsReadOnly(path) ? " [read-only folder]" : "") + "\n");
+            int f = FileFormat(app, path), mine = app.GetLatestSupportedFileVersion();
+            if (f == 0) sb.Append("version: not a SOLIDWORKS file, or its history could not be read\n");
+            else sb.Append("version: file format " + f + " (SOLIDWORKS " + Year(f) + "); installed reads up to " + mine + " (" + Year(mine) + ")"
+                + (f > mine ? ": NEWER, it opens view only (no rebuild, no checks that need one)" : ": opens normally") + "\n");
+            string ext = Path.GetExtension(path).ToLowerInvariant();
+            if (ext == ".sldasm" || ext == ".slddrw")
+            {
+                var deps = app.GetDocumentDependencies2(path, true, true, false) as object[];
+                var missing = new List<string>();
+                int count = 0;
+                for (int i = 0; deps != null && i + 1 < deps.Length; i += 2)
+                {
+                    var dp = Convert.ToString(deps[i + 1], CultureInfo.InvariantCulture);
+                    count++;
+                    // a reference is also looked for next to the file, as SOLIDWORKS does
+                    var near = Path.Combine(Path.GetDirectoryName(path), Path.GetFileName(dp));
+                    if (!File.Exists(dp) && !File.Exists(near)) missing.Add(dp);
+                }
+                sb.Append("references: " + count + (missing.Count > 0 ? ", MISSING " + missing.Count + ": " + string.Join("; ", missing) : ", all found") + "\n");
+            }
+            return Result.Text(sb.ToString().TrimEnd());
         }
 
         /// Native extensions save the document; anything else (.step .pdf .dxf .stl .igs .x_t .3mf .jpg…) exports a copy.

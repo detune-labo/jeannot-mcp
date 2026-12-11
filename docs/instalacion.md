@@ -67,7 +67,9 @@ También hay un ícono en la bandeja del sistema (junto al reloj) con las mismas
   ```json
   { "workspace": "C:\\Users\\vos\\Documents\\cad", "readOnly": ["C:\\Users\\vos\\Documents\\cad\\entregados"] }
   ```
-  Los archivos de las carpetas `readOnly` se abren siempre en solo lectura y nunca se modifican.
+  Los archivos de las carpetas `readOnly` (y de sus subcarpetas) se abren siempre en solo lectura y nunca se modifican.
+- **Una configuración por proyecto:** en el `.mcp.json` del proyecto, agregá `"env": { "JEANNOT_CONFIG": "<ruta>\\jeannot.config.json" }`
+  junto a `"command"`; ese archivo se lee antes que el compartido (sus rutas relativas son relativas a él).
 - **Instrucciones para el agente:** pegá el bloque de [agent-instructions.md](agent-instructions.md) en el `CLAUDE.md` del proyecto donde lo uses.
 
 ## Problemas comunes

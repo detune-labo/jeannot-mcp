@@ -12,7 +12,8 @@ using SolidWorks.Interop.sldworks;
 namespace Jeannot
 {
     // ---------------------------------------------------------------------- configuration
-    /// jeannot.config.json, looked up next to the repo root (parent of bin\) and then in %LOCALAPPDATA%\jeannot\.
+    /// jeannot.config.json, looked up in %JEANNOT_CONFIG% (a project's own file, set in the env of its MCP registration),
+    /// then next to the repo root (parent of bin\), then in %LOCALAPPDATA%\jeannot\config.json.
     ///   { "workspace": "C:\\...\\models", "readOnly": ["C:\\...\\originals"], "solidworks": "C:\\Program Files\\SOLIDWORKS Corp\\SOLIDWORKS" }
     public static class Config
     {
@@ -40,7 +41,18 @@ namespace Jeannot
         static Config()
         {
             Workspace = Path.Combine(System.Environment.GetFolderPath(System.Environment.SpecialFolder.MyDocuments), "jeannot");
-            foreach (var f in new[] { Path.Combine(RepoDir, "jeannot.config.json"), Path.Combine(DataDir, "config.json") })
+            var own = System.Environment.GetEnvironmentVariable("JEANNOT_CONFIG");
+            if (!string.IsNullOrEmpty(own))
+            {
+                own = Path.GetFullPath(System.Environment.ExpandEnvironmentVariables(own));
+                // a project that names its own file must not fall back on another project's folders without saying so
+                if (!File.Exists(own)) Problem = "JEANNOT_CONFIG names " + own + ", which does not exist: the shared configuration is used instead";
+            }
+            var files = new List<string>();
+            if (!string.IsNullOrEmpty(own) && File.Exists(own)) files.Add(own);
+            files.Add(Path.Combine(RepoDir, "jeannot.config.json"));
+            files.Add(Path.Combine(DataDir, "config.json"));
+            foreach (var f in files)
             {
                 if (!File.Exists(f)) continue;
                 try

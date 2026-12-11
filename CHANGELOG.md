@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.0 — unreleased
+- **A project's own configuration:** `JEANNOT_CONFIG` (set in the `env` of the project's MCP registration) names its
+  `jeannot.config.json`, read before the shared one: its workspace and its read-only folders (subfolders included). A
+  name that does not exist is reported by `sw_status`, not silently replaced.
+- `sw_file action=info path=`: what a file is before opening it: its format version against the installed SOLIDWORKS
+  (a newer one opens view only), and for assemblies and drawings their references, the missing ones named.
+- `sw_file open`: a file from a newer SOLIDWORKS says so (view only: no rebuild, change or save), and load errors and
+  warnings are named instead of given as numbers.
+
 ## 0.3.1 — 2026-12-11
 - **Datums on a dimension now drawn as ISO 5459 asks** (found by the user on the flange drawing):
   - `sw_drawing datum dim= at=` left the triangle floating mid-dimension over the arrow when `at` moved the box (SOLIDWORKS

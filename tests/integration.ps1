@@ -177,6 +177,19 @@ Tool "sw_sketch" '{"entities":[{"id":"o","circle":[0,0,30]},{"id":"i","circle":[
 Tool "sw_call" '{"target":"doc/FeatureManager","method":"FeatureExtrusion3","select":[{"name":"Disc"}],"args":{"Sd":true,"T1":"swEndCondBlind","D1":"10mm","Merge":true,"UseFeatScope":true,"UseAutoSelect":true}}' | Out-Null
 $o = Tool "sw_file" '{"action":"save","path":"disc.SLDPRT"}'
 Check "saved in the temporary workspace" ($o -match [regex]::Escape($ws)) $o
+$o = Tool "sw_file" '{"action":"info","path":"disc.SLDPRT"}'
+Check "sw_file info: the file's version against the installed SOLIDWORKS, without opening it" ($o -match "file format \d+ \(SOLIDWORKS ~\d{4}\)" -and $o -match "opens normally") $o
+# a project's own configuration (JEANNOT_CONFIG in its MCP registration): its workspace and its read-only folders
+$cfgDir = Join-Path $ws "project"; New-Item -ItemType Directory -Force (Join-Path $cfgDir "out"), (Join-Path $cfgDir "submissions\student1") | Out-Null
+'{"workspace":"out","readOnly":["submissions"]}' | Set-Content (Join-Path $cfgDir "jeannot.config.json") -Encoding ASCII
+$env:JEANNOT_CONFIG = Join-Path $cfgDir "jeannot.config.json"
+$o = & $exe --tool sw_status 2>&1 | Out-String
+# Windows PowerShell drops the double quotes of an argument given to a program: escaped
+$saveJson = '{"action":"save","copy":true,"path":' + ((Join-Path $cfgDir "submissions\student1\x.step") | ConvertTo-Json) + '}'
+$o2 = & $exe --tool sw_file ($saveJson -replace '"', '\"') 2>&1 | Out-String
+Remove-Item Env:\JEANNOT_CONFIG
+Check "JEANNOT_CONFIG: the project's workspace and read-only folders are used" ($o -match [regex]::Escape((Join-Path $cfgDir "out"))) $o
+Check "JEANNOT_CONFIG: nothing is written in a subfolder of a read-only folder" ($o2 -match "Refused: .* read-only folder") $o2
 $o = Tool "sw_call" '{"target":"doc/SelectionManager","method":"GetSelectedObjectCount2","args":[-1]}'
 Check "sw_call: args as a list are named after the parameters, in order" ($o -match "-> \d" -and $o -notmatch "Give args") $o
 $o = Tool "sw_feature" '{"type":"swFmChamfer"}'
@@ -402,6 +415,8 @@ Check "the only sheet is not deleted" ($LASTEXITCODE -ne 0 -and $o -match "only 
 $o = Tool "sw_file" '{"action":"save","path":"disc.SLDDRW"}'
 $o2 = Tool "sw_file" '{"action":"save","path":"disc.pdf"}'
 Check "drawing and PDF saved in the workspace" ((Test-Path (Join-Path $ws "disc.SLDDRW")) -and (Test-Path (Join-Path $ws "disc.pdf"))) ($o + "`n" + $o2)
+$o = Tool "sw_file" '{"action":"info","path":"disc.SLDDRW"}'
+Check "sw_file info on a drawing: its references, all found" ($o -match "references: 1, all found") $o
 $o = Tool "sw_check" '{}'
 Check "sw_check on the drawing: no dangling annotations" ($o -notmatch "dangling") $o
 Tool "sw_file" '{"action":"close","all":true,"discard":true}' | Out-Null

@@ -69,6 +69,13 @@ Copy `jeannot.config.example.json` to `jeannot.config.json` in the jeannot-mcp f
 - `progress`: `"on"` (default) shows the progress window; `"off"` hides it (`sw_progress` is still accepted, and the task report is still written).
 - `feedback_url`: where the window's feedback link points (default: a new issue on this repository).
 
+**One configuration per project:** set `JEANNOT_CONFIG` to the project's own config file in its MCP registration; it is read
+before the shared one (relative paths in it resolve next to it). In a project's `.mcp.json`:
+```json
+{ "mcpServers": { "jeannot": { "command": "C:\\Tools\\jeannot-mcp\\bin\\jeannot.exe",
+    "env": { "JEANNOT_CONFIG": "C:\\Users\\me\\Documents\\course\\jeannot.config.json" } } } }
+```
+
 ### Register with your MCP client
 **Claude Code** — for all your projects (`--scope user`) or only the current one (`--scope project`, writes `.mcp.json`):
 ```powershell
