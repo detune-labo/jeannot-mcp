@@ -707,6 +707,7 @@ namespace Jeannot
             foreach (var v in views)
                 sb.Append(v.Name + ": " + (v.GetAnnotationCount() - before[v.Name]) + " annotation(s) added, " + v.GetAnnotationCount() + " in all\n");
             sb.Append(HiddenDimsReport(dwg, views));
+            sb.Append(DatumReport(dwg, views));
             if (source != "model")
             {
                 // DimXpert annotations come only into a view looking along their annotation view: say how many stay out
@@ -795,6 +796,7 @@ namespace Jeannot
                                 Progress.L("Jeannot no encontró lugar libre", "Jeannot found no free place"));
             sb.Append(clr.Length > 0 ? clr : "no dimension text touches an edge, another dimension or a note\n");
             sb.Append(Overlaps(dwg));
+            sb.Append(DatumReport(dwg, ViewsArg(dwg, a)));
             return Result.Text(sb.Length == 0 ? "no dimensions" : sb.ToString().TrimEnd());
         }
 
@@ -1208,17 +1210,211 @@ namespace Jeannot
             if (v == null) return Result.Fail(err);
             string label = Str(a, "label");
             if (string.IsNullOrEmpty(label)) return Result.Fail("label=A");
-            if (!SelectTarget(doc, dwg, v, a, out err)) return Result.Fail(err);
+            var at = Point(a, "at");
+            // On a dimension (a feature of size: its axis or median plane is the datum, ISO 5459) the triangle must rest on
+            // one of its extension lines, in line with the dimension line, and the box stay outside. SOLIDWORKS puts the
+            // triangle at the end of the dimension nearest the point the dimension was picked at, and leaves it there when
+            // the box moves: so the end is chosen first (nearest `at`), the dimension picked there, and the box moved
+            // only outwards along the dimension line.
+            double[] tip = null, u = null;
+            string where = "";
+            object o;
+            if (a.TryGetValue("dim", out o) && o != null)
+            {
+                var dd = FindDimArg(v, a, out err);
+                if (dd == null) return Result.Fail(err);
+                var tips = Tips(dd);
+                if (tips != null)
+                {
+                    int end = at != null
+                        ? (Dist(at, tips[0]) <= Dist(at, tips[1]) ? 0 : 1)
+                        : (tips[0][1] > tips[1][1] + 1e-3 || (Math.Abs(tips[0][1] - tips[1][1]) <= 1e-3 && tips[0][0] > tips[1][0]) ? 0 : 1);   // above, else right
+                    tip = tips[end];
+                    var other = tips[1 - end];
+                    double L = Dist(tip, other);
+                    u = new[] { (tip[0] - other[0]) / L, (tip[1] - other[1]) / L };
+                    if (!PickDimAt(doc, dwg, v, dd, (tip[0] - u[0] * 1) / 1000, (tip[1] - u[1] * 1) / 1000) && !SelectDim(doc, dwg, v, dd, out err))
+                        return Result.Fail(err);
+                }
+                else if (!SelectDim(doc, dwg, v, dd, out err)) return Result.Fail(err);
+            }
+            else if (!SelectTarget(doc, dwg, v, a, out err)) return Result.Fail(err);
             var t = doc.InsertDatumTag2() as DatumTag;
             if (t == null) { doc.ClearSelection2(true); return Result.Fail("datum not inserted on the selection"); }
             t.SetLabel(label);
             var an = (Annotation)t.GetAnnotation();
-            var at = Point(a, "at");
-            if (at != null) an.SetPosition2(at[0] / 1000, at[1] / 1000, 0);
+            if (tip != null)
+            {
+                double d = 10;
+                if (at != null)
+                {
+                    double along = (at[0] - tip[0]) * u[0] + (at[1] - tip[1]) * u[1];
+                    double side = Math.Abs((at[0] - tip[0]) * -u[1] + (at[1] - tip[1]) * u[0]);
+                    if (along > 6) d = along;
+                    if (side > 0.5 || along < 6) where = " (box put outside the extension line, in line with the dimension: ISO 5459)";
+                }
+                an.SetPosition2((tip[0] + u[0] * d) / 1000, (tip[1] + u[1] * d) / 1000, 0);
+            }
+            else if (at != null) an.SetPosition2(at[0] / 1000, at[1] / 1000, 0);
             doc.ClearSelection2(true);
             doc.EditRebuild3();
             var pos = (double[])an.GetPosition();
-            return Result.Text("datum " + label + " in " + v.Name + " at " + F(pos[0] * 1000) + ", " + F(pos[1] * 1000) + "\n" + Dangling(dwg));
+            string on = "";
+            if (tip != null)
+            {
+                var tri = TriangleBase(an);
+                on = tri != null && Dist(tri, tip) < 1.2 ? ", triangle on the extension line at " + F(tip[0]) + ", " + F(tip[1])
+                    : "\nWARNING the triangle did not land on the dimension's extension line at " + F(tip[0]) + ", " + F(tip[1]) + ": check it zoomed in (sw_view region)";
+            }
+            // its box must not sit on another annotation's line or text (the part's edges are not checked: in a section
+            // GetPolylines7 also gives segments that are not drawn)
+            var items = Items(dwg, new List<View> { v });
+            var me = items.FirstOrDefault(x => x.V.Name == v.Name && x.A.GetName() == an.GetName());
+            if (me != null && me.Box != null)
+            {
+                string hit = HitBy(me.Box, me.Family, items, new List<double[]>(), new List<string>());
+                if (hit != null) on += "\nWARNING the box of datum " + label + " touches " + hit + ": give at= further out" + (tip != null ? " or near the other end of the dimension" : "");
+            }
+            return Result.Text("datum " + label + " in " + v.Name + " at " + F(pos[0] * 1000) + ", " + F(pos[1] * 1000) + where + on + "\n"
+                + DatumReport(dwg, new[] { v }) + Dangling(dwg));
+        }
+
+        /// The dimension given by dim= (and nth= when several have that value) in a view.
+        static DisplayDimension FindDimArg(View v, Dictionary<string, object> a, out string err)
+        {
+            err = null;
+            object o;
+            double val = Convert.ToDouble(a["dim"], Inv);
+            var hits = Dims(v).Where(d => Math.Abs(Val(d) - val) < 1e-3).ToList();
+            if (hits.Count == 0) { err = "no dimension of " + F(val) + " in " + v.Name + ". There: " + string.Join(", ", Dims(v).Select(d => F(Val(d))).Distinct()); return null; }
+            int nth = a.TryGetValue("nth", out o) ? Convert.ToInt32(o, Inv) : 1;
+            if (hits.Count > 1 && !a.ContainsKey("nth")) { err = hits.Count + " dimensions of " + F(val) + " in " + v.Name + ": give nth (1.." + hits.Count + ", left to right)"; return null; }
+            return hits.OrderBy(d => ((double[])((Annotation)d.GetAnnotation()).GetPosition())[0]).ElementAt(Math.Max(0, Math.Min(hits.Count - 1, nth - 1)));
+        }
+
+        /// The dimension selected at a sheet point (m), by name so a neighbour's line cannot take it.
+        static bool PickDimAt(ModelDoc2 doc, DrawingDoc dwg, View v, DisplayDimension d, double x, double y)
+        {
+            dwg.ActivateView(v.Name);
+            string nm = null;
+            try { nm = d.GetNameForSelection(); } catch { }
+            doc.ClearSelection2(true);
+            if (string.IsNullOrEmpty(nm) || !doc.Extension.SelectByID2(nm, "DIMENSION", x, y, 0, false, 0, null, 0)) return false;
+            var got = ((SelectionMgr)doc.SelectionManager).GetSelectedObject6(1, -1) as DisplayDimension;
+            if (got != null && Math.Abs(Val(got) - Val(d)) < 1e-3) return true;
+            doc.ClearSelection2(true);
+            return false;
+        }
+
+        /// The two arrow tips of a linear or diameter dimension (sheet mm): where its dimension line meets its extension
+        /// lines. Null for any other shape.
+        static double[][] Tips(DisplayDimension d)
+        {
+            var data = d.GetDisplayData() as DisplayData;
+            if (data == null) return null;
+            var tips = new List<double[]>();
+            for (int i = 0; i < data.GetArrowHeadCount(); i++)
+            {
+                var h = data.GetArrowHeadAtIndex2(i) as double[];
+                if (h == null || h.Length < 2) continue;
+                var p = new[] { h[0] * 1000, h[1] * 1000 };
+                if (!tips.Any(q => Dist(q, p) < 0.1)) tips.Add(p);
+            }
+            return tips.Count == 2 && Dist(tips[0], tips[1]) > 0.5 ? tips.ToArray() : null;
+        }
+
+        /// The middle of a datum triangle's base (sheet mm): its first two corners.
+        static double[] TriangleBase(Annotation an)
+        {
+            var data = an.GetDisplayData() as DisplayData;
+            if (data == null || data.GetTriangleCount() == 0) return null;
+            var t = data.GetTriangleAtIndex(0) as double[];
+            if (t == null || t.Length < 6) return null;
+            return new[] { (t[0] + t[3]) / 2 * 1000, (t[1] + t[4]) / 2 * 1000 };
+        }
+
+        static double Dist(double[] p, double[] q) { return Math.Sqrt(Math.Pow(p[0] - q[0], 2) + Math.Pow(p[1] - q[1], 2)); }
+
+        /// ISO 5459 on the drawing, read from what is drawn: a DimXpert datum still on a cylinder's surface (its leader
+        /// was not set to the size dimension in the part); a datum triangle on a dimension line but off its extension
+        /// lines (floating), or with its box on the inner side; the same datum letter or frame twice (one drawn on the
+        /// drawing, one from DimXpert).
+        internal static string DatumReport(DrawingDoc dwg, IEnumerable<View> views)
+        {
+            var sb = new StringBuilder();
+            var seen = new Dictionary<string, List<string>>();
+            Action<string, string> count = (key, who) => { List<string> l; if (!seen.TryGetValue(key, out l)) seen[key] = l = new List<string>(); l.Add(who); };
+            foreach (var v in views)
+            {
+                var dims = Dims(v).Select(d => new { D = d, T = Tips(d) }).Where(x => x.T != null).ToList();
+                foreach (Annotation an in (object[])v.GetAnnotations() ?? new object[0])
+                {
+                    if (an == null) continue;
+                    int type = an.GetType();
+                    bool dx = false;
+                    try { dx = an.IsDimXpert(); } catch { }
+                    string src = dx ? "from DimXpert" : "drawn on the drawing";
+                    if (type == (int)swAnnotationType_e.swGTol)
+                    {
+                        var g = (Gtol)an.GetSpecificAnnotation();
+                        var sy = g.GetFrameSymbols3(1) as object[];
+                        var vals = (object[])g.GetFrameValues(1) ?? new object[0];
+                        string key = (sy != null && sy.Length > 0 ? sy[0] + " " : "") + string.Join(" ", vals.Where(x => x != null && x.ToString() != ""));
+                        count("frame " + Regex.Replace(key.Replace(',', '.'), @"\s+", " ").Trim(), v.Name + " " + src);
+                        continue;
+                    }
+                    if (type != (int)swAnnotationType_e.swDatumTag) continue;
+                    string label = ((DatumTag)an.GetSpecificAnnotation()).GetLabel();
+                    count("datum " + label, v.Name + " " + src);
+                    if (dx)
+                    {
+                        var ents = an.GetAttachedEntities3() as object[];
+                        foreach (var e in ents ?? new object[0])
+                        {
+                            var f = e as Face2;
+                            var s = f == null ? null : f.GetSurface() as Surface;
+                            if (s != null && s.IsCylinder())
+                                sb.Append("WARNING datum " + label + " in '" + v.Name + "' sits on the cylinder's surface, not on its size dimension"
+                                    + " (ISO 5459: the axis is the datum). In the part: DimXpertManager > edit datum " + label
+                                    + " > Leader = Dimension ('Cota'), pick its Ø dimension; no API does it (recipe dimxpert-datum-on-dimension)."
+                                    + " Then delete it in this view and import again (action annotations).\n");
+                        }
+                    }
+                    var b = TriangleBase(an);
+                    if (b == null) continue;
+                    foreach (var x in dims)
+                    {
+                        var p = x.T[0]; var q = x.T[1];
+                        double L = Dist(p, q);
+                        double ux = (q[0] - p[0]) / L, uy = (q[1] - p[1]) / L;
+                        double along = (b[0] - p[0]) * ux + (b[1] - p[1]) * uy;
+                        double off = Math.Abs((b[0] - p[0]) * -uy + (b[1] - p[1]) * ux);
+                        if (off > 0.5 || along < -15 || along > L + 15) continue;   // not on this dimension's line
+                        string dimName = "dimension " + Val(x.D).ToString(Inv);
+                        string redo = dx ? "delete it in this view and import again (action annotations)" : "delete it and use action datum dim=" + Val(x.D).ToString(Inv) + " with at= on the side wanted";
+                        var tip = Dist(b, p) <= Dist(b, q) ? p : q;
+                        var oth = tip == p ? q : p;
+                        if (Dist(b, tip) > 1.2)
+                        {
+                            sb.Append("WARNING datum " + label + " in '" + v.Name + "' (" + src + "): its triangle floats on " + dimName + ", "
+                                + F(Dist(b, tip)) + " mm off the extension line at " + F(tip[0]) + ", " + F(tip[1]) + " (ISO 5459: it rests on the extension line): " + redo + "\n");
+                            break;
+                        }
+                        var pos = an.GetPosition() as double[];
+                        if (pos != null)
+                        {
+                            double ox = tip[0] - oth[0], oy = tip[1] - oth[1];
+                            if ((pos[0] * 1000 - tip[0]) * ox + (pos[1] * 1000 - tip[1]) * oy < 0)
+                                sb.Append("WARNING datum " + label + " in '" + v.Name + "' (" + src + "): its box is on the inner side of " + dimName
+                                    + " and its leader runs along it; the box goes outside the extension line at " + F(tip[0]) + ", " + F(tip[1]) + ": " + redo + "\n");
+                        }
+                        break;
+                    }
+                }
+            }
+            foreach (var kv in seen.Where(k => k.Value.Count > 1))
+                sb.Append("WARNING " + kv.Key + " appears " + kv.Value.Count + " times (" + string.Join("; ", kv.Value) + "): keep one, delete the others (action edit)\n");
+            return sb.ToString();
         }
 
         static Result Frame(ModelDoc2 doc, DrawingDoc dwg, Dictionary<string, object> a)
@@ -1892,13 +2088,8 @@ namespace Jeannot
             object o;
             if (a.TryGetValue("dim", out o) && o != null)
             {
-                double val = Convert.ToDouble(o, Inv);
-                var hits = Dims(v).Where(d => Math.Abs(Val(d) - val) < 1e-3).ToList();
-                if (hits.Count == 0) { err = "no dimension of " + F(val) + " in " + v.Name + ". There: " + string.Join(", ", Dims(v).Select(d => F(Val(d))).Distinct()); return false; }
-                int nth = a.TryGetValue("nth", out o) ? Convert.ToInt32(o, Inv) : 1;
-                if (hits.Count > 1 && !a.ContainsKey("nth")) { err = hits.Count + " dimensions of " + F(val) + " in " + v.Name + ": give nth (1.." + hits.Count + ", left to right)"; return false; }
-                var dd = hits.OrderBy(d => ((double[])((Annotation)d.GetAnnotation()).GetPosition())[0]).ElementAt(Math.Max(0, Math.Min(hits.Count - 1, nth - 1)));
-                return SelectDim(doc, dwg, v, dd, out err);
+                var dd = FindDimArg(v, a, out err);
+                return dd != null && SelectDim(doc, dwg, v, dd, out err);
             }
             if (a.TryGetValue("edge", out o) && o is object[])
                 return SelectEdge(doc, dwg, v, Nums(o), false, out err);

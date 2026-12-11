@@ -346,6 +346,17 @@ $o = Tool "sw_drawing" '{"action":"datum","view":2,"label":"D","edge":[0,20,0],"
 Check "datum tag on an edge" ($o -match "datum D in" -and $o -match "no dangling") $o
 $o = Tool "sw_drawing" '{"action":"frame","symbol":"perpendicularity","tol":"0.1","datums":["A"],"dim":99,"view":1}'
 Check "a dimension that is not there is refused with the values that are" ($LASTEXITCODE -ne 0 -and $o -match "no dimension of 99" -and $o -match "There: .*\b60\b") $o
+# ISO 5459: a datum on a dimension rests on its extension line, in line with it, the box outside (0.3.1: the box was
+# moved after insertion and the triangle stayed floating mid-dimension)
+# in the section the 60 is a linear diameter with two extension lines (in the end view it is drawn on the circle)
+$o = Tool "sw_drawing" '{"action":"datum","view":2,"label":"E","dim":60,"at":[176,215]}'
+Check "datum on a dimension: triangle on the extension line nearest at, box outside" ($o -match "datum E in" -and $o -match "triangle on the extension line at" -and $o -notmatch "did not land") $o
+$o = Tool "sw_check" '{}'
+Check "sw_check: a datum placed by the tool raises no datum warning" ($o -notmatch "WARNING datum E") $o
+Tool "sw_drawing" '{"action":"edit","kind":"datum","match":"E","do":"move","by":[0,-90]}' | Out-Null
+$o = Tool "sw_check" '{}'
+Check "sw_check: a datum box moved to the inner side of its dimension is reported" ($o -match "WARNING datum E .*(box is on the inner side|floats on)") $o
+Tool "sw_drawing" '{"action":"edit","kind":"datum","match":"E","do":"delete"}' | Out-Null
 $o = Tool "sw_drawing" '{"action":"note","text":"NOTAS:\n1. COTAS EN mm.","at":[25,60]}'
 Check "general note on the sheet" ($o -match "note .+ at 25, 60 \(2 line") $o
 # a client that sends the two characters \ n instead of a line break

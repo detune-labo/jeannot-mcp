@@ -13,10 +13,24 @@ feature's DimXpert size dimension (for example Ø44.60/44.45), then OK. The draw
 Jeannot: `sw_dimxpert datum` and `scheme` name each datum on a cylinder and give the exact request. Ask the user with
 `sw_progress teach="…"`. With no reaction within 20 s, the request goes to the task report as a correction by hand.
 
+## How it must look on the drawing, and how to check it
+The triangle rests on one extension line of the size dimension, in line with the dimension line; the box is outside,
+along that line (verified on a flange: C below Ø44.60/44.45). On the drawing the done edit can be read: an imported DimXpert datum
+with the leader "Dimension" has no attached entity (`GetAttachedEntityTypes` null); one still on the surface is attached to
+the cylindrical face. `sw_check` on the drawing and `sw_drawing annotations` report the second case, a triangle floating on a
+dimension line (off its extension lines), a box on the inner side, and a datum letter twice.
+A datum imported before the edit keeps its old leader: delete it in the view and import again.
+
+## Trap: a datum drawn on the drawing (`InsertDatumTag2` on a dimension) and its box moved
+SOLIDWORKS puts the triangle at the end of the dimension nearest the point the dimension was picked at, and leaves it there
+when the box is moved (`SetPosition2`) or when the dimension is moved later: the triangle then floats mid-dimension over
+the arrow (found on a flange drawing, 11/12). `sw_drawing datum dim= at=` picks the dimension at the end nearest `at` and
+moves the box only outwards along the dimension line (0.3.1).
+
 ## Tried through the API, none works
 - `IDatumTag`, `IDimXpertDatum` (`Identifier` only) and `IDimXpertDimensionOption` have no leader-type member.
-- After the manual edit, the API still reads the datum exactly as before: `GetAttachedEntityTypes = [2]` (face),
-  `LeaderOrientation 3`, `Shoulder false`, no leaders. You cannot read whether it was done; check it on a drawing.
+- After the manual edit, the API on the part still reads the datum exactly as before: `GetAttachedEntityTypes = [2]` (face),
+  `LeaderOrientation 3`, `Shoulder false`, no leaders. Read it on a drawing instead (see above).
 - `Annotation.SetAttachedEntities([face, displayDimension])` or `([displayDimension])` returns True and changes nothing.
 - `DimXpertPart.InsertDatum` with the face and the dimension selected (`Annotation.Select3(true)`) creates a datum with a
   surface leader. With the dimension alone selected, it returns True and creates nothing.

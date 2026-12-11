@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.3.1 — 2026-12-11
+- **Datums on a dimension now drawn as ISO 5459 asks** (found by the user on the flange drawing):
+  - `sw_drawing datum dim= at=` left the triangle floating mid-dimension over the arrow when `at` moved the box (SOLIDWORKS
+    keeps the triangle where the dimension was picked). The dimension is now picked at the end nearest `at`, the triangle
+    rests on that extension line, the box goes outside in line with the dimension, and the result is checked; a box that
+    lands on another annotation is reported.
+  - New datum checks in `sw_check` (drawings), `annotations`, `arrange` and `datum`: a triangle floating on a dimension line,
+    a box on the inner side of its dimension, a DimXpert datum still on a cylinder's surface (the leader "Dimension" edit not
+    done in the part: now readable on the drawing), and a datum letter or frame present twice (drawn on the drawing and
+    imported from DimXpert).
+  - Recipe `dimxpert-datum-on-dimension` and the usage guide: how it must look, how it is checked, the trap.
+
 ## 0.3.0 — 2026-12-11
 - **Found by the final regression (flange and shaft-pulley assembly built from scratch with the tools, 10/12):**
   - `sw_toolbox` bearings without a cage came out with one ball: once the races are bodies of their own, the balls'

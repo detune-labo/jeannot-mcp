@@ -799,6 +799,8 @@ namespace Jeannot
                     if (dangling > 0) sb.Append(dangling).Append(" DANGLING annotation(s) on sheet ").Append(sheetName).Append('\n');
                     try { sb.Append(Drawings.HiddenDimsReport((DrawingDoc)doc, sheet.Skip(1).Cast<View>())); }
                     catch (Exception e) { sb.Append("hidden-face check skipped on sheet " + sheetName + ": " + e.Message + "\n"); }
+                    try { sb.Append(Drawings.DatumReport((DrawingDoc)doc, sheet.Skip(1).Cast<View>())); }
+                    catch (Exception e) { sb.Append("datum check skipped on sheet " + sheetName + ": " + e.Message + "\n"); }
                 }
                 if (views == 0) sb.Append("drawing has no model views\n");
             }

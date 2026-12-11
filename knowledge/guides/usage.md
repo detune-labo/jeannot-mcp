@@ -243,6 +243,12 @@ its outline; model points are mm in the model's coordinates (mapped through the 
    dimension gets a leader. Symbols: flatness, straightness, circularity, cylindricity, perpendicularity, parallelism,
    angularity, position, concentricity, symmetry, runout, total_runout, line_profile, surface_profile. Cylinder
    silhouettes are not edges: attach to the dimension.
+   A datum on a dimension (`datum dim=20.065 at=[x,y]`, the feature's axis or median plane is the datum, ISO 5459):
+   its triangle rests on the extension line of the end nearest `at`, in line with the dimension line, and the box goes
+   outside along that line (`at` only chooses the end and the distance). Moving the box afterwards leaves the triangle
+   where it was: delete it and place it again. `annotations`, `arrange`, `datum` and `sw_check` warn of a datum triangle
+   floating on a dimension, a box on the inner side, a DimXpert datum still on a cylinder's surface, and the same datum
+   letter or frame twice (drawn on the drawing and imported from DimXpert). Check every datum zoomed in (`sw_view region`).
 7. Assemblies: `bom view=1` (`kind=standard|material|weight|…` template, `at=` the table's top right, default the sheet's
    top right corner) lists its rows; `balloons view=1` (one per part, numbered as the BOM; leaders on faces and a
    square layout by default, `layout=circle|top|bottom|left|right`, `edges:true`; it says when the BOM has parts
