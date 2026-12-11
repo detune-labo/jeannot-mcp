@@ -148,7 +148,7 @@ bin\jeannot.exe --run script.cs
 | "SOLIDWORKS not found" | Set `"solidworks": "C:\\Program Files\\SOLIDWORKS Corp\\SOLIDWORKS"` in the config. |
 | Docs search says the index is building | Wait or run `bin\jeannot.exe --index` once; guides and recipes work meanwhile. |
 | An add-in API returns nothing (Simulation, Flow, Routing…) | It is probably installed but off: `sw_addin` lists them, `sw_addin {"load":"Simulation"}` turns one on. |
-| The exe cannot be replaced when updating | Your MCP client is running it: close the client (or reload the window) first. |
+| The exe cannot be replaced when updating | Your MCP client is running it: rename the running `jeannot.exe` (e.g. to `jeannot-old.exe.old`), copy the new one, then reload the client. |
 | Screenshots are blank | SOLIDWORKS must not be minimized. |
 | You do not want the progress window | Set `"progress": "off"` in the config. Its × (or right-click > hide) hides it until the next task; minimize it from its taskbar button. |
 | A call returns with a `[dialog] … pressed "Cancelar"` line | SOLIDWORKS asked something (e.g. save all documents) that was not safe to accept: save the documents inside the workspace and retry. |
@@ -158,6 +158,8 @@ bin\jeannot.exe --run script.cs
 - Windows only (SOLIDWORKS is Windows-only). Tested on SOLIDWORKS 2026 (Spanish UI); other versions should work where the API is the same.
 - The journal (`sw_journal`) is written by SOLIDWORKS in blocks; when it lags, record a macro and read it with `macro=`.
 - Excel-based design tables depend on a working Excel; per-configuration values work without it.
+- A few things have no API: e.g. a DimXpert datum on a cylinder attached to its size dimension (leader "Dimension").
+  Jeannot asks the user to do it once by hand (Teach); unanswered, it goes to the report's list of manual corrections.
 
 ## Contributing
 Issues and pull requests are welcome, especially verified recipes: see [CONTRIBUTING.md](CONTRIBUTING.md).

@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.3.0 — unreleased
+## 0.3.0 — 2026-12-11
 - **Found by the final regression (flange and shaft-pulley assembly built from scratch with the tools, 10/12):**
   - `sw_toolbox` bearings without a cage came out with one ball: once the races are bodies of their own, the balls'
     feature pattern has nothing to merge into and fails. Such a pattern is now made again as a body pattern with the same
