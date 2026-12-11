@@ -721,7 +721,11 @@ namespace Jeannot
                 sb.Append("\n");
                 if (inDrawing < inModel)
                 {
-                    // where they are: the model's annotation views and the drawing views, by direction
+                    // where they are: the model's annotation views and the drawing views, by direction; an imported annotation
+                    // keeps its name in the model (TXD1, a detail item), which tells the ones on the sheet (a section looking the
+                    // opposite way of its annotation view still took them: by direction alone they were listed as missing)
+                    var namesOnSheet = new HashSet<string>(Views(dwg).SelectMany(v => ((object[])v.GetAnnotations() ?? new object[0]).Cast<Annotation>())
+                        .Where(x => x.IsDimXpert()).Select(x => x.GetName()));
                     foreach (var m in models)
                     {
                         int k = 0;
@@ -739,14 +743,14 @@ namespace Jeannot
                             if (av.AnnotationCount == 0) continue;
                             var r = (double[])av.GetViewRotation();
                             string std = Sw.ViewAlong(m, r[2], r[5], r[8]);
-                            bool shown = onSheet(av);
+                            var those = ((object[])av.Annotations ?? new object[0]).OfType<Annotation>().Where(x => x.IsDimXpert() && !namesOnSheet.Contains(x.GetName())).ToList();
+                            bool shown = onSheet(av) || those.Count == 0;
                             sb.Append("  " + Path.GetFileName(m.GetPathName()) + " annotation view " + k + ": " + av.AnnotationCount + " annotation(s), looks along " + Axis(r[2], r[5], r[8])
                                 + ", rotation " + string.Join(" ", r.Take(9).Select(F))
-                                + (std == null ? "" : " -> the '" + std + "' standard view of this model looks that way" + (shown ? " (a view on this sheet does)" : ": add one (views:[{view:'" + std + "'}]) or a section along it, and import again"))
+                                + (std == null ? "" : " -> the '" + std + "' standard view of this model looks that way" + (shown ? (those.Count == 0 ? " (all of them on this sheet)" : " (a view on this sheet does)") : ": add one (views:[{view:'" + std + "'}]) or a section along it, and import again"))
                                 + "\n");
-                            if (!shown)
+                            if (those.Count > 0)
                             {
-                                var those = ((object[])av.Annotations ?? new object[0]).OfType<Annotation>().Where(x => x.IsDimXpert()).ToList();
                                 foreach (var an in those) sb.Append("    not on the sheet: " + DimXpert.AnnoId(an, mu) + "\n");
                                 if (usedStd != null && those.Count > 0)
                                 {
@@ -760,8 +764,8 @@ namespace Jeannot
                     sb.Append("  A DimXpert annotation comes only into a drawing view that looks at the model as its annotation view does.\n"
                         + "  A section takes them only on one side of its parent: if a section got none, place it on the other side\n"
                         + "  (first angle: a section of a view along the axis goes to its left) or use flip:true; the reported rotations\n"
-                        + "  can be equal for both sides. Otherwise dimension with source=model and put datums and frames on the drawing\n"
-                        + "  (action datum / frame); the tolerances stay in the model (guide/usage, sw_drawing).\n");
+                        + "  can be equal for both sides, or move them in the part to a view this sheet uses (sw_dimxpert action=views).\n"
+                        + "  Do not draw datums or frames on the drawing instead: they would have no link to the part.\n");
                 }
             }
             doc.EditRebuild3();
@@ -1370,6 +1374,25 @@ namespace Jeannot
         /// was not set to the size dimension in the part); a datum triangle on a dimension line but off its extension
         /// lines (floating), or with its box on the inner side; the same datum letter or frame twice (one drawn on the
         /// drawing, one from DimXpert).
+        /// A datum or frame drawn on the drawing of a part has no link to the part: it does not follow the model's changes.
+        /// Datums and frames belong in the part's DimXpert, imported into the drawing (null for an assembly's view).
+        static bool OfPart(View v)
+        {
+            var m = v.ReferencedDocument as ModelDoc2;
+            if (m != null) return m.GetType() == (int)swDocumentTypes_e.swDocPART;
+            string n = v.GetReferencedModelName() ?? "";
+            return n.EndsWith(".sldprt", StringComparison.OrdinalIgnoreCase);
+        }
+
+        internal static string Unlinked(View v, string what)
+        {
+            if (!OfPart(v)) return "";
+            return "WARNING " + what + " in '" + v.Name + "' is drawn on the drawing: no link to the part (it does not follow the model's changes)."
+                + " Make it in the part's DimXpert and import it (action annotations), then delete this one: a datum with sw_dimxpert datum"
+                + " (on a cylinder, leader Dimension by hand: recipe dimxpert-datum-on-dimension); a frame the API cannot make, by the user"
+                + " (sw_progress teach=\"MBD Dimension > Geometric Tolerance on <face>: <symbol> <value> <datums>\"; recipe dimxpert-gtol-api-limits).\n";
+        }
+
         internal static string DatumReport(DrawingDoc dwg, IEnumerable<View> views)
         {
             var sb = new StringBuilder();
@@ -1391,20 +1414,29 @@ namespace Jeannot
                         var sy = g.GetFrameSymbols3(1) as object[];
                         var vals = (object[])g.GetFrameValues(1) ?? new object[0];
                         string key = (sy != null && sy.Length > 0 ? sy[0] + " " : "") + string.Join(" ", vals.Where(x => x != null && x.ToString() != ""));
-                        count("frame " + Regex.Replace(key.Replace(',', '.'), @"\s+", " ").Trim(), v.Name + " " + src);
+                        string fk = Regex.Replace(key.Replace(',', '.'), @"\s+", " ").Trim();
+                        count("frame " + fk, v.Name + " " + src);
+                        if (!dx) sb.Append(Unlinked(v, "frame " + fk));
                         continue;
                     }
                     if (type != (int)swAnnotationType_e.swDatumTag) continue;
                     string label = ((DatumTag)an.GetSpecificAnnotation()).GetLabel();
                     count("datum " + label, v.Name + " " + src);
+                    if (!dx) sb.Append(Unlinked(v, "datum " + label));
                     if (dx)
                     {
+                        // the leader "Dimension" can be read on a just-imported datum (no attached entity) but not after the
+                        // drawing is opened again (attached to the face like one on the surface): told by where its triangle
+                        // is, at the tip of a size dimension of that cylinder (in line with the dimension line, ISO 5459)
+                        var tb = TriangleBase(an);
                         var ents = an.GetAttachedEntities3() as object[];
                         foreach (var e in ents ?? new object[0])
                         {
                             var f = e as Face2;
                             var s = f == null ? null : f.GetSurface() as Surface;
-                            if (s != null && s.IsCylinder())
+                            bool onItsDim = s != null && s.IsCylinder() && tb != null && dims.Any(x =>
+                                Math.Abs(Val(x.D) - ((double[])s.CylinderParams)[6] * 2000) < 0.01 && (Dist(tb, x.T[0]) <= 0.3 || Dist(tb, x.T[1]) <= 0.3));
+                            if (s != null && s.IsCylinder() && !onItsDim)
                                 sb.Append("WARNING datum " + label + " in '" + v.Name + "' sits on the cylinder's surface, not on its size dimension"
                                     + " (ISO 5459: the axis is the datum). In the part: DimXpertManager > edit datum " + label
                                     + " > Leader = Dimension ('Cota'), pick its Ø dimension; no API does it (recipe dimxpert-datum-on-dimension)."
@@ -1422,7 +1454,7 @@ namespace Jeannot
                         double off = Math.Abs((b[0] - p[0]) * -uy + (b[1] - p[1]) * ux);
                         if (off > 0.5 || along < -15 || along > L + 15) continue;   // not on this dimension's line
                         string dimName = "dimension " + Val(x.D).ToString(Inv);
-                        string redo = dx ? "delete it in this view and import again (action annotations)" : "delete it and use action datum dim=" + Val(x.D).ToString(Inv) + " with at= on the side wanted";
+                        string redo = dx ? "delete it in this view and import again (action annotations)" : "make it in the part's DimXpert instead (see the warning on its link)";
                         var tip = Dist(b, p) <= Dist(b, q) ? p : q;
                         var oth = tip == p ? q : p;
                         if (Dist(b, tip) > 0.3)
@@ -1496,7 +1528,8 @@ namespace Jeannot
                 warn = "\nWARNING its leader ends at the sheet's 0,0: it is attached to nothing. Delete it (action edit do=delete) and attach it with edge=[x,y,z] or another dim";
             else if (at == null && a.ContainsKey("dim"))
                 warn = "\nWARNING without at it sits on its dimension's text: give at=[x,y] (it then gets a leader) or move it with action edit";
-            return Result.Text("frame " + Str(a, "symbol") + " " + string.Join(" ", vals.Where(x => !string.IsNullOrEmpty(x))) + " in " + v.Name + where + warn + "\n" + Dangling(dwg));
+            return Result.Text("frame " + Str(a, "symbol") + " " + string.Join(" ", vals.Where(x => !string.IsNullOrEmpty(x))) + " in " + v.Name + where + warn + "\n"
+                + Unlinked(v, "frame " + Str(a, "symbol")) + Dangling(dwg));
         }
 
         // ------------------------------------------------------------------ assembly drawings, title block, colour
@@ -1785,7 +1818,16 @@ namespace Jeannot
                         }
                     case "delete":
                         doc.ClearSelection2(true);
-                        if (x.A.Select3(false, null) && doc.Extension.DeleteSelection2(0)) sb.Append("deleted " + what + "\n");
+                        bool gone = x.A.Select3(false, null) && doc.Extension.DeleteSelection2(0);
+                        if (!gone)
+                        {
+                            // with the drawing out of sheet editing (after its part was the active document) the delete
+                            // returns False on a selected annotation: back to editing the sheet, then again (flange, 11/12)
+                            dwg.EditSheet();
+                            doc.ClearSelection2(true);
+                            gone = x.A.Select3(false, null) && doc.Extension.DeleteSelection2(0);
+                        }
+                        if (gone) sb.Append("deleted " + what + "\n");
                         else sb.Append("NOT deleted: " + what + "\n");
                         break;
                     case "text":

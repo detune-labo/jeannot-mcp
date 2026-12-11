@@ -222,8 +222,9 @@ its outline; model points are mm in the model's coordinates (mapped through the 
      section takes them only on **one side** of its parent: on a turned part (Brida), the section of the view along the
      axis placed to its **left** (first angle) brought 19 annotations and placed to its right none, although both
      sections report the same rotation. The result says how many of the model's came in and lists the annotation
-     views and the drawing views: if a section got none, place it on the other side (or `flip:true`). Otherwise use
-     `source=model` and put datums and frames on the drawing (below). Tolerances stay in the model either way.
+     views and the drawing views: if a section got none, place it on the other side (or `flip:true`), or move them in the part to a view
+     the sheet uses (`sw_dimxpert action=views`). Never draw a part's datums or frames on the drawing instead: they
+     would have no link to the part and would not follow its changes.
    - Imported annotations only appear after the views are drawn again: the tool redraws before counting.
    - `section replace=1 label=A`: the view becomes a section looking the same way, in its place (the cutting line goes in
      a view at right angles, an existing one or one projected beside it); the view is deleted and the annotations are
@@ -237,7 +238,11 @@ its outline; model points are mm in the model's coordinates (mapped through the 
    - A diameter dimension on a cosmetic thread shows the thread's callout (`M42x1,5-6g`) instead of Ø42 ± tolerance
      (`threads:false` to keep the value and leave the threads unimported).
 5. `axis view=2 edges=[[0,25,10],[0,25,-10]]`: a centre line between two drawn edges (e.g. the sides of a bore in a section).
-6. `datum view=2 label=A edge=[x,y,z]` or `dim=41.2`; `frame view=2 symbol=perpendicularity tol=0.08 diameter:true mmc:true
+6. **A part's datums and frames come from its DimXpert, imported** (`annotations`): the ones the API cannot make (a datum's
+   leader "Dimension", frames the scheme does not make) are made by the user in the part (`sw_progress teach=`), never drawn
+   on the drawing: a drawn one has no link to the part. `sw_check`, `annotations`, `arrange`, `datum` and `frame` flag every
+   datum or frame drawn on a part's drawing. `datum`/`frame` below are for what has no model (an assembly's drawing):
+   `datum view=2 label=A edge=[x,y,z]` or `dim=41.2`; `frame view=2 symbol=perpendicularity tol=0.08 diameter:true mmc:true
    datums=["A","C(M)"] dim=44.525 at=[x,y]`: drawing annotations attached to a drawn edge (a model point on it) or to the
    dimension of that value (picked on its own lines, the value checked; `nth` when several). A frame moved away from its
    dimension gets a leader. Symbols: flatness, straightness, circularity, cylindricity, perpendicularity, parallelism,
@@ -248,7 +253,8 @@ its outline; model points are mm in the model's coordinates (mapped through the 
    outside along that line (`at` only chooses the end and the distance). Moving the box afterwards leaves the triangle
    where it was: delete it and place it again. `annotations`, `arrange`, `datum` and `sw_check` warn of a datum triangle
    floating on a dimension, a box on the inner side, a DimXpert datum still on a cylinder's surface, and the same datum
-   letter or frame twice (drawn on the drawing and imported from DimXpert). Check every datum zoomed in (`sw_view region`).
+   letter or frame twice (drawn on the drawing and imported from DimXpert), and any datum or frame drawn on a part's drawing
+   (no link to the part). Check every datum zoomed in (`sw_view region`).
 7. Assemblies: `bom view=1` (`kind=standard|material|weight|…` template, `at=` the table's top right, default the sheet's
    top right corner) lists its rows; `balloons view=1` (one per part, numbered as the BOM; leaders on faces and a
    square layout by default, `layout=circle|top|bottom|left|right`, `edges:true`; it says when the BOM has parts

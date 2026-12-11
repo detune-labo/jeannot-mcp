@@ -231,7 +231,7 @@ namespace Jeannot
                         "does not keep the change (recipe/dimxpert-gtol-api-limits, retested 11/12/2026). Set their values with action defaults " +
                         "before the scheme and delete the ones you do not want. A frame the scheme does not make: ask the user to add it by hand " +
                         "(sw_progress teach=\"MBD Dimension > Geometric Tolerance on <face>: <symbol> <value> <datums>\"; with no answer it is left " +
-                        "as a correction by hand), or put it on the drawing (sw_drawing frame).");
+                        "as a correction by hand). Never draw it on the drawing instead: it would have no link to the part.");
 
                 default:
                     return Result.Fail("action: list | clean | defaults | datum | scheme | size | location | delete | views");

@@ -26,7 +26,7 @@ Refines recipe/dimxpert-mmc-dangling and recipe/dimxpert-drawing-frames-iram.
 - `InsertGtol` then `SetFrameValues2(1, "0.06mm", …)`, **no rebuild**: unlinked immediately (dangling), so it is not the rebuild.
 - `SetFrameValues2(1, "0.05mm", …)` on an auto-scheme flatness frame: returns True, and after save and reopen it still reads 0.02.
 - A frame the scheme does not make is therefore added by a person (teach mode; with no answer it goes to the task report
-  as a correction by hand) or drawn on the drawing.
+  as a correction by hand). Never drawn on the drawing instead: it would have no link to the part.
 
 ## Reliable procedure
 1. `DeleteAllTolerances` → save.

@@ -22,6 +22,9 @@ dimension line (off its extension lines), a box on the inner side, and a datum l
 A datum imported before the edit keeps its old leader: delete it in the view and import again.
 
 ## Trap: a datum drawn on the drawing (`InsertDatumTag2` on a dimension) and its box moved
+**Do not draw a part's datum on the drawing at all**: it has no link to the part and does not follow its changes. Make it in
+DimXpert (leader "Dimension" by hand) and import it; `sw_check` flags drawn ones (0.3.1). What follows is about the look of
+a drawn datum, for drawings with no model behind (an assembly's).
 SOLIDWORKS puts the triangle at the end of the dimension nearest the point the dimension was picked at, and leaves it there
 when the box is moved (`SetPosition2`) or when the dimension is moved later: the triangle then floats mid-dimension over
 the arrow (found on a flange drawing, 11/12). The triangle lands exactly where the dimension was picked: 1 mm inside the end puts it across the extension line. And

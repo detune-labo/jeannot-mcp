@@ -203,7 +203,7 @@ Tool "sw_file" '{"action":"open","path":"disc.SLDPRT"}' | Out-Null
 $o = Tool "sw_dimxpert" '{"action":"list"}'
 Check "after reopening: datums, frames with defaults, limits, nothing dangling" ($o -match "datum A" -and $o -match "datum B" -and $o -match "GTOL-FLAT> 0.02" -and $o -match "GTOL-SRUN> 0.04 A B" -and $o -match "60 limits 60/59.9" -and $o -notmatch "DANGLING" -and $o -match "no DimXpert problems") $o
 $o = Tool "sw_dimxpert" '{"action":"frame"}'
-Check "frame in the part is refused with the ways out (defaults, teach, drawing)" ($LASTEXITCODE -ne 0 -and $o -match "defaults" -and $o -match "teach=" -and $o -match "sw_drawing frame") $o
+Check "frame in the part is refused with the ways out (defaults, teach), never the drawing" ($LASTEXITCODE -ne 0 -and $o -match "defaults" -and $o -match "teach=" -and $o -match "Never draw it on the drawing") $o
 $o = Tool "sw_dimxpert" '{"action":"views"}'
 Check "views lists the annotation views and what is in them" ($o -match "annotation view 1: looks along" -and $o -match "datum A") $o
 # datum A (the disc's face, normal along the axis) moves into the view that shows that face edge-on, not into the one looking at it
@@ -337,7 +337,8 @@ $o = Tool "sw_drawing" '{"action":"arrange","view":1}'
 Check "dimensions arranged" ($o -match "dimension\(s\) arranged" -and $o -notmatch "NOT arranged") $o
 $o = Tool "sw_drawing" '{"action":"frame","view":1,"symbol":"perpendicularity","tol":"0.08","diameter":true,"mmc":true,"datums":["A"],"dim":20,"at":[300,230]}'
 Check "frame on the dimension 20 (picked on its own lines), with a leader" ($o -match "frame perpendicularity 0,08 A" -and $o -match "no dangling") $o
-Check "frame: where it landed is said" ($o -match " at \d+(\.\d+)?, \d+(\.\d+)?" -and $o -notmatch "WARNING") $o
+Check "frame: where it landed is said" ($o -match " at \d+(\.\d+)?, \d+(\.\d+)?" -and $o -notmatch "WARNING (?!frame \S+ in '[^']+' is drawn on the drawing)") $o
+Check "frame drawn on a part's drawing: flagged as having no link to the part, with the way to make it in the part" ($o -match "WARNING frame perpendicularity in '[^']+' is drawn on the drawing: no link to the part" -and $o -match "teach=") $o
 $o = Tool "sw_drawing" '{"action":"frame","view":1,"symbol":"flatness","tol":"0.07","dim":60}'
 Check "frame on a dimension without at: warned that it sits on the dimension's text" ($o -match "WARNING without at it sits on its dimension's text") $o
 Tool "sw_drawing" '{"action":"edit","kind":"frame","match":"0,07","do":"delete"}' | Out-Null
@@ -353,7 +354,8 @@ Check "a dimension that is not there is refused with the values that are" ($LAST
 $o = Tool "sw_drawing" '{"action":"datum","view":2,"label":"E","dim":60,"at":[176,215]}'
 Check "datum on a dimension: triangle on the extension line nearest at, box outside" ($o -match "datum E in" -and $o -match "triangle on the extension line at" -and $o -notmatch "did not land") $o
 $o = Tool "sw_check" '{}'
-Check "sw_check: a datum placed by the tool raises no datum warning" ($o -notmatch "WARNING datum E") $o
+Check "sw_check: a datum placed by the tool raises no warning on how it looks" ($o -notmatch "WARNING datum E (in '[^']+' \(|appears)") $o
+Check "sw_check: a datum drawn on a part's drawing is flagged (no link to the part)" ($o -match "WARNING datum E in '[^']+' is drawn on the drawing: no link to the part" -and $o -match "sw_dimxpert datum") $o
 Tool "sw_drawing" '{"action":"edit","kind":"datum","match":"E","do":"move","by":[0,-90]}' | Out-Null
 $o = Tool "sw_check" '{}'
 Check "sw_check: a datum box moved to the inner side of its dimension is reported" ($o -match "WARNING datum E .*(box is on the inner side|floats on)") $o

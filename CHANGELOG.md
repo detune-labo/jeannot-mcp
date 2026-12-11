@@ -14,6 +14,18 @@
     done in the part: now readable on the drawing), and a datum letter or frame present twice (drawn on the drawing and
     imported from DimXpert).
   - Recipe `dimxpert-datum-on-dimension` and the usage guide: how it must look, how it is checked, the trap.
+- **A part's datums and frames belong in its DimXpert** (raised by the user: the flange drawing had them all drawn on the
+  drawing, with no link to the part). `sw_check` (drawings), `annotations`, `arrange`, `datum` and `frame` now flag every
+  datum or frame drawn on a part's drawing, with the way to make it in the part (`sw_dimxpert`, or by the user with
+  `sw_progress teach=` when the API cannot). The messages, guide and recipes that suggested drawing them on the drawing
+  as a way out now say to make them in the part.
+- The check "DimXpert datum still on a cylinder's surface" read the leader from the datum's attachment, which is right only
+  just after the import: once the drawing is opened again, a datum with the leader "Dimension" is attached to the face too,
+  and was reported. It is now told by where its triangle is: at the tip of a size dimension of that cylinder, or not.
+- `sw_drawing annotations`: DimXpert annotations that came into a section looking the opposite way of their annotation
+  view were listed as "not on the sheet" next to "26 of 27 on this sheet"; the ones on the sheet are now told by name.
+- `sw_drawing edit do=delete`: after the drawing's part had been the active document, deleting a selected annotation
+  returned False; the drawing goes back to editing its sheet and tries again.
 - `sw_drawing annotations source=model`: a section just made got no model dimension and the front view took them all
   (the import rebuilt the drawing after drawing it again, which left the section undrawn). The drawing is now rebuilt
   first and then drawn.
