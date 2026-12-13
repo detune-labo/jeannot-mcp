@@ -14,7 +14,7 @@ Keywords / ES: mapa, índice, qué leer antes de cada tarea, por dónde empezar,
 ## By task
 | Task (ES) | Criteria (guides) | Verified procedures (recipes) | Main tools |
 |---|---|---|---|
-| Model a part (modelar una pieza) | guide/modeling | recipe/sketch-fully-defined, recipe/extrude-cut-mirror, recipe/configurations, recipe/material-properties, recipe/api-basics | sw_sketch, sw_feature, sw_call, sw_check, sw_view, sw_measure |
+| Model a part (modelar una pieza) | guide/modeling, guide/materials | recipe/sketch-fully-defined, recipe/extrude-cut-mirror, recipe/configurations, recipe/material-properties, recipe/api-basics | sw_sketch, sw_feature, sw_call, sw_check, sw_view, sw_measure |
 | Model from a drawing, image or PDF (modelar desde un plano o imagen) | guide/reading-drawings, guide/modeling, guide/drafting-standards (conventions being read) | recipe/drawing-reading | sw_image (guide/usage 1c), then as above |
 | Sheet metal (chapa) | guide/sheet-metal | recipe/sheet-metal | sw_feature, sw_check (unfolding) |
 | Weldments, structural frames (soldaduras, estructuras) | guide/weldments | | sw_call, sw_run |
@@ -26,6 +26,7 @@ Keywords / ES: mapa, índice, qué leer antes de cada tarea, por dónde empezar,
 | Assembly drawing, sections, BOM (plano de conjunto, corte, lista de materiales) | guide/drafting-standards (start), guide/drafting-assemblies, guide/drafting-views-sections | recipe/drawing-section-scope, recipe/assembly-section-hatch, recipe/drawings | sw_drawing (section, bom, balloons) |
 | Static analysis (simulación estática) | guide/simulation-basics | recipe/simulation-static | sw_addin, sw_call, sw_run |
 | Conduits, cables, Routing (cañerías, conductos, cableado) | | recipe/routing-conduit-api-limits, recipe/conduit-3d-sketch-sweep | sw_addin, sw_run, sw_progress teach= |
+| Export, import, send files (exportar, importar, versiones) | guide/file-exchange | | sw_file (save by extension, info) |
 | Review a model or drawing (revisar) | guide/modeling, guide/drafting-standards (its review checklist), guide/dfm-checklist | | prompt `review-model`; sw_tree, sw_check, sw_view |
 
 ## Before handing over any deliverable

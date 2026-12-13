@@ -40,6 +40,10 @@
 - Guide `modeling` extended: choosing the base feature by shape, features a maker recognizes (Hole Wizard, cosmetic
   threads), end conditions that say the intent, sketch practice and status colours, named dimensions, values (never
   invented, limits at the mean), rebuild errors and how to fix them.
+- New guides `materials` (never chosen silently; designations SAE/AISI/AA with approximate EN equivalents; library
+  names; mass check by density) and `file-exchange` (format for each need, SOLIDWORKS versions, importing). Guide
+  `assemblies` extended: building with `sw_mate` and `sw_toolbox`, bottom-up vs top-down, component patterns, flexible
+  sub-assemblies, checks before releasing.
 - `tests/protocol.ps1` checks the knowledge base: every guide and recipe in `guide/index`, every `guide/…` and `recipe/…`
   reference resolves, Spanish keywords present, no byte order mark (one recipe title carried it into the resource list).
 

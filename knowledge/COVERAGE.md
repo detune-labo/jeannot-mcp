@@ -19,7 +19,7 @@ Legend: ✔ covered · ◐ partial · ✘ missing. Tests: `I` = tests/integratio
 ## Knowledge (criteria and procedures)
 | Topic | Guide | Recipes | Tool | Bench exercise | Status / gaps |
 |---|---|---|---|---|---|
-| Part modeling, design intent | modeling | sketch-fully-defined, extrude-cut-mirror, configurations, material-properties, api-basics | sw_sketch, sw_feature, sw_call (I) | flange | ◐ surfaces, multibody techniques and top-down design not covered; materials guide missing |
+| Part modeling, design intent | modeling | sketch-fully-defined, extrude-cut-mirror, configurations, material-properties, api-basics | sw_sketch, sw_feature, sw_call (I) | flange | ◐ surfaces and multibody techniques not covered |
 | Reading drawings, images, PDF | reading-drawings | drawing-reading | sw_image (I) | flange from an image | ◐ no exercise from a photo, a hand sketch or a third-angle / inch drawing |
 | Drafting: standards map, sheets, title block, lines, scales | drafting-standards, drafting-sheets | drawings, iram-title-block | sw_drawing (I) | flange, shaft-pulley | ✔ (IRAM margins and folding: follow the template) |
 | Views, sections and cuts | drafting-views-sections | drawing-section-scope, assembly-section-hatch | sw_drawing section (I) | shaft-pulley | ◐ ribs, half and local sections not automated |
@@ -28,15 +28,15 @@ Legend: ✔ covered · ◐ partial · ✘ missing. Tests: `I` = tests/integratio
 | Tolerance stack-up | tolanalyst | | sw_addin | | ◐ |
 | Threads, surface texture, edges, welds | drafting-threads-finishes-welds | | sw_call (cosmetic thread) | flange (thread) | ◐ no tool for surface texture or weld symbols; weld symbols untested |
 | Assembly drawings, BOM, balloons | drafting-assemblies | drawing-section-scope, assembly-section-hatch, drawings | sw_drawing (I) | shaft-pulley | ✔ |
-| Assemblies | assemblies | assembly-mates, toolbox-parts-from-master | sw_mate, sw_toolbox (I) | shaft-pulley | ◐ top-down, sub-assemblies, patterns of components, motion limits |
+| Assemblies | assemblies | assembly-mates, toolbox-parts-from-master | sw_mate, sw_toolbox (I) | shaft-pulley | ◐ no recipe for component patterns, flexible sub-assemblies or limit mates |
 | Sheet metal | sheet-metal | sheet-metal | sw_feature | | ◐ no bench exercise |
 | Weldments | weldments | | | | ◐ no recipe, no exercise |
 | Manufacturing (DFM) | dfm-checklist | | | | ◐ machining, casting, plastics, 3D printing criteria |
 | Simulation | simulation-basics | simulation-static | sw_addin | | ◐ no tool, no exercise |
 | Routing (conduit, pipe, electrical) | | routing-conduit-api-limits, conduit-3d-sketch-sweep | | house electrical installation (paused) | ✘ guide, tools; house electrical installation criteria |
 | Localized UI | localized-ui | | selection by geometry | | ✔ |
-| File exchange (STEP, DXF, IGES, versions) | | | sw_file | | ✘ guide |
-| Materials | | material-properties | | | ✘ guide (choice, designation by standard) |
+| File exchange (STEP, DXF, IGES, versions) | file-exchange | | sw_file (I) | | ◐ no recipe for export options (STL resolution, DXF of a flat pattern) |
+| Materials | materials | material-properties | sw_call | flange (SAE 1020) | ◐ no tool to create a custom material |
 | Other add-ins: Motion, MBD, Design Checker, Costing, CAM, Flow, Plastics, PDM | | | | | ✘ |
 
 ## Bench exercises
