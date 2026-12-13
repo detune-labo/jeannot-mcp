@@ -2,14 +2,17 @@
 Status: verified on SOLIDWORKS 2026 (34.0). Keywords / ES: vista de sección de ensamblaje, rayado, sin rayado, ejes y tornillería, lista de materiales, globos.
 
 ## Purpose
-A clean assembly section when `CreateSectionViewAt5` ignores the components to exclude (shafts, keys, fasteners, bearings
-must not be hatched in a section).
+Scale, placement, datums, BOM and balloons of an assembly section, and removing the hatch face by face.
+**Which components are not cut (shafts, keys, fasteners) is set with the section scope: recipe/drawing-section-scope**
+(`sw_drawing section exclude= fasteners`). The face-by-face hatch removal below is only a fallback, for a section whose
+scope cannot be set.
 
 ## Tested code (C# 5, sw_run)
-- Section: select a sketch line in the parent view, then `DrawingDoc.CreateSectionViewAt5(x, y, 0, "A", options, null, 0)`
-  (options: 1 = NotAligned, 4 = ChangeDirection). The excluded components are ignored (`GetExcludedComponents` = 0).
-- Remove the hatch per face: loop over `View.GetFaceHatches()`; for each FaceHatch whose face belongs to a shaft, key,
-  fastener or bearing:
+- Section: select a sketch line in the parent view, then `DrawingDoc.CreateSectionViewAt5(x, y, 0, "A", options, new object[0], 0)`
+  (options: 1 = NotAligned, 4 = ChangeDirection). Pass an empty array, not `null`: with `null` an assembly section comes
+  out uncut and ignores the excluded components (`GetExcludedComponents` = 0).
+- Fallback, remove the hatch per face: loop over `View.GetFaceHatches()`; for each FaceHatch whose face belongs to a part
+  that must stay unhatched (e.g. rolling elements of a bearing):
   ```csharp
   fh.UseMaterialHatch = false;
   fh.HatchScope = 0;

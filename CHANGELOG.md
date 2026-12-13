@@ -8,6 +8,19 @@
   (a newer one opens view only), and for assemblies and drawings their references, the missing ones named.
 - `sw_file open`: a file from a newer SOLIDWORKS says so (view only: no rebuild, change or save), and load errors and
   warnings are named instead of given as numbers.
+- **Knowledge:** new recipes `drawing-section-scope` (assembly sections: components not cut, auto hatch, arrow side, label
+  CORTE), `conduit-3d-sketch-sweep` (conduits and cables without Routing, defined by relations and dimensions, not Fixed)
+  and `routing-conduit-api-limits` (what the Routing API can and cannot do for conduit). `assembly-section-hatch` corrected:
+  the section scope works when the section is made with an empty array instead of `null`; face-by-face unhatching is now
+  only a fallback. Recipes learned with `sw_learn` take precedence over bundled ones of the same name: remove local copies of
+  these three from `%LOCALAPPDATA%\jeannot\recipes` after updating.
+- **Criteria in the guides** (learned with the user, until now only in an agent's private notes):
+  - `modeling`: no Fixed relations to define sketches; relations to reference geometry and named dimensions.
+  - `drafting-standards`: hidden edges by view type (IRAM practice; ISO/ASME allow leaving them out), the opposite view with
+    fewer hidden edges, never dimension what is not visible (make a section), a part's datums and frames imported from
+    DimXpert and never drawn, every datum and frame checked zoomed in before issuing.
+  - `usage`, new section 1g "Working rules": tools first, no invented data, assumptions and shortcuts always reported,
+    verify before saying something does not exist, check the UI before asking the user for a manual step.
 
 ## 0.3.1 — 2026-12-11
 - **Datums on a dimension now drawn as ISO 5459 asks** (found by the user on the flange drawing):

@@ -9,6 +9,14 @@ check the edition your organization uses. Notas para Argentina: las normas IRAM 
 ## Views, lines, scales, sheets
 - Minimum number of views that defines the part; main view = most descriptive, in functional/machining position. Sections instead of
   hidden lines for internal shapes [S2][S3].
+- **Hidden edges (ES: aristas ocultas).** IRAM practice (as taught and expected in Argentina): the standard orthographic views
+  (front, top, sides) show hidden edges as dashed narrow lines; **sections and axonometric views (isometric, dimetric,
+  trimetric) never show them**. ISO 128 and ASME Y14.3 let hidden lines be left out where they add nothing: follow the
+  standard the drawing is made to, and be consistent on the sheet.
+- **Choosing between opposite views** (left/right side, top/bottom): use the one with fewer hidden edges. The same rule picks
+  the view on which a cutting line is drawn.
+- **Never dimension a feature where it is not visible** (no dimensions to hidden edges). An internal feature that needs
+  dimensions (bore, recess, groove, internal thread) is the reason to make a section: dimension it there.
 - Line types and widths per ISO 128 (IRAM 4502): continuous wide = visible edges; continuous narrow = dimension/projection/hatching;
   dashed narrow = hidden; long-dash dotted narrow = center lines/axes [S2][S6].
 - Preferred scales 1:1, 1:2, 1:5, 1:10… and 2:1, 5:1… (ISO 5455; IRAM 4505) [S6]. Sheet sizes A-series (ISO 5457; IRAM 4504).
@@ -58,12 +66,19 @@ Keywords / ES: corte, sección, rayado, plano de corte, alcance de sección, med
 - Set the DimXpert default values (Document Properties > DimXpert) before running the auto scheme, so frames are born right instead of edited.
 - Features controlled at maximum material (Ⓜ) must keep a size tolerance: removing it makes the frame dangle.
 - Treat the auto scheme as a draft: delete what the function does not need and add what it misses (e.g. parallelism, basic dimensions of patterns).
-- If the drawing standard requires a decimal comma, use drawing frames on the sheet: imported DimXpert frames keep the point.
+- **A part's datums and frames come from its DimXpert and are imported into the drawing; never draw them on the sheet**: a
+  drawn datum has no link to the part and does not follow a change. A drawing that has drawn ones: report it and move them
+  to DimXpert (ES: datums desde DimXpert, no dibujados).
+- If the drawing standard requires a decimal comma, imported DimXpert frames keep the point: report it as a known limitation.
 - Verified API flow and traps: recipe/dimxpert-scheme-to-drawing, recipe/dimxpert-mmc-dangling.
 
 ## Before issuing (review checklist)
 `sw_check` (no dangling annotations), every feature located and sized, tolerances where function needs them, material and treatment,
 title block complete, scale and projection symbol, BOM and balloons for assemblies, PDF export.
+- No dimension on a hidden edge; hidden edges shown or omitted by view type as above.
+- **Check every datum, frame and crowded dimension zoomed in** (`sw_view region=[…]` on the drawing, or `sw_image` crop on the
+  PDF), never from a whole-sheet picture: datum triangle on the extension line or edge (in line with the dimension line when
+  the datum is an axis, ISO 5459), box outside, frame leaders on the right feature, nothing overlapping.
 
 ## Sources
 - [S1] ISO 128-30:2001 basic conventions for views (annexes on first/third angle): https://www.iso.org/obp/ui/#iso:std:iso:128:-30:ed-1:en

@@ -9,6 +9,11 @@ Domain map for parts. Details of any command: `sw_docs_search scope=ui`, workflo
 - **Fully define every sketch** (relations + dimensions control size, shape and position). An under-defined sketch can rebuild in a
   different, wrong shape when something upstream changes [S1][S2]. Prefer relations (symmetric, equal, collinear, tangent) to extra
   dimensions; dimension what the drawing will dimension (functional dimensions).
+- **No Fixed relations to define a sketch** (2D or 3D; ES: relación Fija). Fixed geometry is "defined" without saying why it is
+  there, and it cannot follow a change. Define position with relations to the origin, base planes, reference geometry or
+  existing edges (coincident, along X/Y/Z, parallel, tangent) and named dimensions. If a sketch stays under-defined, find the
+  missing relation or dimension; never fix it to finish. In assemblies the same applies: only the base component is fixed
+  (guide/assemblies).
 - Name the driving dimensions and features. Use equations / global variables for relations between dimensions instead of repeating values.
 
 ## Feature strategy

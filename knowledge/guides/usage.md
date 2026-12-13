@@ -274,6 +274,23 @@ its outline; model points are mm in the model's coordinates (mapped through the 
    notes; the sheet format stays). Without `confirm:true` it only says what would go; the only sheet is never deleted. Save with `sw_file save path=x.SLDDRW` and `path=x.pdf`; check with
    `sw_check` (dangling annotations on every sheet) and `sw_view region=[…]`.
 
+## 1g. Working rules (what users expect from an agent)
+- **Tools first.** Use the Jeannot tools (`sw_sketch`, `sw_feature`, `sw_mate`, `sw_drawing`…) and check each step. Long
+  `sw_run` scripts only to repeat in series something already validated with the tools. When a tool falls short, say so
+  (it is a Jeannot improvement to report) before falling back to a script.
+- **No invented data.** Dimensions, tolerances, materials and standards come from the user or the source drawing. When a
+  value is missing or ambiguous, ask; if work has to go on, take the most reasonable value and record it as an assumption.
+- **Always report assumptions and shortcuts** at the end of every task, in a short explicit list (ES: supuestos, atajos), in
+  the answer and in any written report, even when there are few. A shortcut is anything done differently from the proper way
+  because the proper way did not work at first (a Fixed relation, a script instead of a tool, a drawn annotation instead of an
+  imported one): say what and why, so the user can review it.
+- **Verify before saying "it does not exist" or "it is not installed".** Check every way: `sw_addin`, the registry (including
+  `HKLM\SOFTWARE\SolidWorks\Applications`), the installation folder, the help (`sw_docs_search scope=ui`), and if still unsure,
+  ask the user for a screenshot (Tools > Add-Ins = Herramientas > Complementos).
+- **Before asking the user to do something by hand,** check that the UI really offers it (help page, the command exists in
+  that version and with that add-in), and say exactly where it is, in the user's UI language.
+- **Review deliverables zoomed in**, not from a whole-sheet picture (guide/drafting-standards, "Before issuing").
+
 ## 2. Conventions
 - **Units:** the API uses meters and radians. Every tool argument also accepts `"20mm"`, `"1.5in"`, `"30deg"`.
   `sw_sketch` takes bare numbers in the document units (or `units=mm|in`).
