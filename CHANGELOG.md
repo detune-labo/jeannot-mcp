@@ -37,6 +37,9 @@
 - New guide `reading-drawings`: what each kind of source gives and risks (CAD PDF, photo or scan of a drawing, low
   resolution, hand sketch, photo of a part, 3D view), title block and notes first (third angle, inch, ASME), limits modeled
   at the mean value and said so, ambiguities confirmed before modeling, the model checked against the source.
+- Guide `modeling` extended: choosing the base feature by shape, features a maker recognizes (Hole Wizard, cosmetic
+  threads), end conditions that say the intent, sketch practice and status colours, named dimensions, values (never
+  invented, limits at the mean), rebuild errors and how to fix them.
 - `tests/protocol.ps1` checks the knowledge base: every guide and recipe in `guide/index`, every `guide/…` and `recipe/…`
   reference resolves, Spanish keywords present, no byte order mark (one recipe title carried it into the resource list).
 
