@@ -27,7 +27,7 @@ dwgDoc.Extension.SaveAs(path + ".PDF", 0, (int)(swSaveAsOptions_e.swSaveAsOption
 - `CreateDrawViewFromModelView3("…", "*Isometric")` fails in a non-English UI: use `Sw.ViewName(model, id)`.
 - `InsertModelAnnotations3(..., AllViews = true, ...)` repeats the same dimension in several views (seen: Ø20 three times).
   For a production drawing insert per view (select the view, `AllViews = false`) and delete duplicates, then arrange
-  (guide/drafting-standards: each feature dimensioned once, in the view where it is clearest).
+  (guide/drafting-dimensioning: each feature dimensioned once, in the view where it is clearest).
 - Place the BOM away from the views (anchor to the sheet corner) and check with `sw_view view=current`.
 - `sw_check` on a drawing reports dangling annotations.
 - `SetupSheet5(..., scale1, scale2, ...)` did not change the sheet scale (the title block kept 1:2 while the views were 1:1):

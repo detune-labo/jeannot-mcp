@@ -28,6 +28,12 @@
   were split at the accented letter), Spanish stop words are dropped, a note matching most of the words is listed after
   those matching all (marked `[3/4 words]`), and no match says so instead of an empty answer. The help index is unchanged.
   Every guide and recipe now has a `Keywords / ES:` line (15 had none).
+- **Drafting guides, split by subject** (ISO as the base, IRAM equivalents, ASME differences, Spanish keywords):
+  `drafting-standards` is now the start page (map of ISO / IRAM / ASME standards by topic, which guide covers what, the
+  review checklist); new `drafting-sheets` (sizes, title block, lines, lettering, scales), `drafting-views-sections`
+  (projection, choice of views, hidden edges, other views, sections), `drafting-dimensioning`, `drafting-tolerances`
+  (size tolerances, fits, ISO 2768, geometrical tolerances, datums, DimXpert), `drafting-threads-finishes-welds` and
+  `drafting-assemblies` (parts list, balloons).
 - `tests/protocol.ps1` checks the knowledge base: every guide and recipe in `guide/index`, every `guide/…` and `recipe/…`
   reference resolves, Spanish keywords present, no byte order mark (one recipe title carried it into the resource list).
 

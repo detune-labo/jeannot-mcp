@@ -14,8 +14,9 @@ Recipes marked *verified* were run on SOLIDWORKS through this server.
 
 ## Standards (summarized, not reproduced)
 Only titles, scopes and widely published conventions are used. Buy the standards for the normative text.
-- ISO 128-30, ISO 128-3, ISO 129-1, ISO 2768-1 / ISO 2768:2026, the ISO/TC 10 catalogue: see `guides/drafting-standards.md`.
-- IRAM drawing standards (4501, 4502, 4504, 4505, 4508, 4513), via public university course material: see `guides/drafting-standards.md`.
+- ISO, IRAM and ASME drawing standards (titles, scopes and widely taught conventions): the map is in `guides/drafting-standards.md`,
+  each `guides/drafting-*.md` lists the standards it summarizes under `## Sources`.
+- IRAM drawing standards (4501, 4502, 4504, 4505, 4507, 4508, 4509, 4513), via public university course material (UTN FRH, UNSJ).
 
 ## Public web pages
 | Guide | Source |

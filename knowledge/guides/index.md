@@ -15,18 +15,18 @@ Keywords / ES: mapa, índice, qué leer antes de cada tarea, por dónde empezar,
 | Task (ES) | Criteria (guides) | Verified procedures (recipes) | Main tools |
 |---|---|---|---|
 | Model a part (modelar una pieza) | guide/modeling | recipe/sketch-fully-defined, recipe/extrude-cut-mirror, recipe/configurations, recipe/material-properties, recipe/api-basics | sw_sketch, sw_feature, sw_call, sw_check, sw_view, sw_measure |
-| Model from a drawing, image or PDF (modelar desde un plano o imagen) | guide/modeling, guide/drafting-standards (to read the conventions) | recipe/drawing-reading | sw_image (guide/usage 1c), then as above |
+| Model from a drawing, image or PDF (modelar desde un plano o imagen) | guide/modeling, guide/drafting-standards and the drafting guide it names for each convention (views, threads, tolerances) | recipe/drawing-reading | sw_image (guide/usage 1c), then as above |
 | Sheet metal (chapa) | guide/sheet-metal | recipe/sheet-metal | sw_feature, sw_check (unfolding) |
 | Weldments, structural frames (soldaduras, estructuras) | guide/weldments | | sw_call, sw_run |
 | Design for manufacturing review (fabricabilidad) | guide/dfm-checklist | | sw_check, sw_measure, sw_view |
 | Assembly (ensamble) | guide/assemblies | recipe/assembly-mates, recipe/toolbox-parts-from-master | sw_mate (guide/usage 1e2), sw_toolbox (1e), sw_check (interferences) |
-| Tolerancing in the model, GD&T, DimXpert (tolerancias geométricas) | guide/drafting-standards ("DimXpert / MBD", "Tolerances") | recipe/dimxpert-scheme-entity-select, recipe/dimxpert-mmc-dangling, recipe/dimxpert-gtol-api-limits, recipe/dimxpert-datum-on-dimension | sw_dimxpert (guide/usage 1d) |
+| Tolerancing in the model, GD&T, DimXpert (tolerancias geométricas) | guide/drafting-tolerances | recipe/dimxpert-scheme-entity-select, recipe/dimxpert-mmc-dangling, recipe/dimxpert-gtol-api-limits, recipe/dimxpert-datum-on-dimension | sw_dimxpert (guide/usage 1d) |
 | Tolerance stack-up (cadena de tolerancias) | guide/tolanalyst | | sw_addin, sw_call |
-| Production drawing of a part (plano de pieza) | guide/drafting-standards | recipe/drawings, recipe/iram-title-block, recipe/dimxpert-scheme-to-drawing, recipe/dimxpert-drawing-frames-iram, recipe/dimxpert-datum-on-dimension | sw_drawing (guide/usage 1f), sw_file (PDF) |
-| Assembly drawing, sections, BOM (plano de conjunto, corte, lista de materiales) | guide/drafting-standards ("Sections and cuts") | recipe/drawing-section-scope, recipe/assembly-section-hatch, recipe/drawings | sw_drawing (section, bom, balloons) |
+| Production drawing of a part (plano de pieza) | guide/drafting-standards (start), guide/drafting-sheets, guide/drafting-views-sections, guide/drafting-dimensioning, guide/drafting-tolerances, guide/drafting-threads-finishes-welds | recipe/drawings, recipe/iram-title-block, recipe/dimxpert-scheme-to-drawing, recipe/dimxpert-drawing-frames-iram, recipe/dimxpert-datum-on-dimension | sw_drawing (guide/usage 1f), sw_file (PDF) |
+| Assembly drawing, sections, BOM (plano de conjunto, corte, lista de materiales) | guide/drafting-standards (start), guide/drafting-assemblies, guide/drafting-views-sections | recipe/drawing-section-scope, recipe/assembly-section-hatch, recipe/drawings | sw_drawing (section, bom, balloons) |
 | Static analysis (simulación estática) | guide/simulation-basics | recipe/simulation-static | sw_addin, sw_call, sw_run |
 | Conduits, cables, Routing (cañerías, conductos, cableado) | | recipe/routing-conduit-api-limits, recipe/conduit-3d-sketch-sweep | sw_addin, sw_run, sw_progress teach= |
-| Review a model or drawing (revisar) | guide/modeling, guide/drafting-standards, guide/dfm-checklist | | prompt `review-model`; sw_tree, sw_check, sw_view |
+| Review a model or drawing (revisar) | guide/modeling, guide/drafting-standards (its review checklist), guide/dfm-checklist | | prompt `review-model`; sw_tree, sw_check, sw_view |
 
 ## Before handing over any deliverable
 `sw_check` with no errors; every sketch fully defined (no Fixed relations); drawings reviewed zoomed in; files saved inside

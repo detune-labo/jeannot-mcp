@@ -3,7 +3,7 @@ Status: verified on SOLIDWORKS 2026 (34.0), Spanish UI, 09/12/2026. Keywords / E
 
 ## Purpose
 Assembly sections where shafts, keys and fasteners stay whole (ISO 128-44 / IRAM 4507: not cut lengthwise), adjacent parts
-are hatched differently and the arrows point the right way for the projection method. Criteria: guide/drafting-standards,
+are hatched differently and the arrows point the right way for the projection method. Criteria: guide/drafting-views-sections,
 "Sections and cuts".
 
 With Jeannot 0.3.1 or later this is `sw_drawing section` (`exclude=`, `fasteners`, `autohatch`): use the tool; the code

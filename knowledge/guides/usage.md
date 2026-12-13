@@ -205,7 +205,7 @@ its outline; model points are mm in the model's coordinates (mapped through the 
    `list` (sheet, views with type, model, scale, centre, size, the model origin on the sheet, the direction the view
    looks along, annotation count).
 3. `section from=1 through=[0,0,0] line=vertical|horizontal label=A at=[x,y]` (`flip:true`, `scale=`): the cutting line is
-   drawn across the whole parent view through that model point. Conventions applied (guide/drafting-standards, "Sections"):
+   drawn across the whole parent view through that model point. Conventions applied (guide/drafting-views-sections):
    the label reads CORTE A-A in a Spanish SOLIDWORKS (IRAM 4507); the cutting direction is set so the arrows point to the
    section in first angle (away from it in third); with `flip` given, or in `replace`, it only warns. In an assembly the
    **section scope** leaves whole what is not cut lengthwise: fasteners by default (Toolbox parts and parts with custom

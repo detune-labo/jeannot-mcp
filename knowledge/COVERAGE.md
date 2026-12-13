@@ -20,12 +20,14 @@ Legend: ✔ covered · ◐ partial · ✘ missing. Tests: `I` = tests/integratio
 | Topic | Guide | Recipes | Tool | Bench exercise | Status / gaps |
 |---|---|---|---|---|---|
 | Part modeling, design intent | modeling | sketch-fully-defined, extrude-cut-mirror, configurations, material-properties, api-basics | sw_sketch, sw_feature, sw_call (I) | flange | ◐ guide short: feature choice per shape (revolve, shell, loft, sweep), equations, references; materials |
-| Reading drawings, images, PDF | (in drafting-standards) | drawing-reading | sw_image (I) | flange from an image | ◐ guide `reading-drawings` missing (photos, sketches by hand, PDF vector) |
-| Drafting: views, lines, scales, title block | drafting-standards | drawings, iram-title-block | sw_drawing (I) | flange, shaft-pulley | ◐ split into drafting-* guides: formats and title block, views and sections, dimensioning, threads, surface finish and welding symbols, assembly drawings |
-| Sections and cuts | drafting-standards | drawing-section-scope, assembly-section-hatch | sw_drawing section (I) | shaft-pulley | ◐ ribs, half and local sections not automated |
-| Dimensioning | drafting-standards | dimxpert-drawing-frames-iram | sw_drawing (I) | flange | ◐ no hidden-edge dimensions check per view type in every case; chains, functional dimensioning examples |
-| Tolerances, fits, GD&T | drafting-standards (short) | dimxpert-* (5) | sw_dimxpert (I) | flange | ◐ guide `tolerancing` missing (ISO 286 fits, ISO 1101 / ASME Y14.5 differences, datum systems); decimal comma on imported frames |
+| Reading drawings, images, PDF | (drafting set for the conventions) | drawing-reading | sw_image (I) | flange from an image | ◐ guide `reading-drawings` missing (photos, sketches by hand, PDF vector) |
+| Drafting: standards map, sheets, title block, lines, scales | drafting-standards, drafting-sheets | drawings, iram-title-block | sw_drawing (I) | flange, shaft-pulley | ✔ (IRAM margins and folding: follow the template) |
+| Views, sections and cuts | drafting-views-sections | drawing-section-scope, assembly-section-hatch | sw_drawing section (I) | shaft-pulley | ◐ ribs, half and local sections not automated |
+| Dimensioning | drafting-dimensioning | dimxpert-drawing-frames-iram | sw_drawing (I) | flange | ◐ worked examples (functional dimensioning of a turned part) missing |
+| Tolerances, fits, GD&T | drafting-tolerances | dimxpert-* (5) | sw_dimxpert (I) | flange | ◐ GD&T in depth (datum systems, profile, composite frames, worked examples) for a later `tolerancing` guide; decimal comma on imported frames |
 | Tolerance stack-up | tolanalyst | | sw_addin | | ◐ |
+| Threads, surface texture, edges, welds | drafting-threads-finishes-welds | | sw_call (cosmetic thread) | flange (thread) | ◐ no tool for surface texture or weld symbols; weld symbols untested |
+| Assembly drawings, BOM, balloons | drafting-assemblies | drawing-section-scope, assembly-section-hatch, drawings | sw_drawing (I) | shaft-pulley | ✔ |
 | Assemblies | assemblies | assembly-mates, toolbox-parts-from-master | sw_mate, sw_toolbox (I) | shaft-pulley | ◐ top-down, sub-assemblies, patterns of components, motion limits |
 | Sheet metal | sheet-metal | sheet-metal | sw_feature | | ◐ no bench exercise |
 | Weldments | weldments | | | | ◐ no recipe, no exercise |
