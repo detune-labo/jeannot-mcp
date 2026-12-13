@@ -20,7 +20,7 @@ Legend: ✔ covered · ◐ partial · ✘ missing. Tests: `I` = tests/integratio
 | Topic | Guide | Recipes | Tool | Bench exercise | Status / gaps |
 |---|---|---|---|---|---|
 | Part modeling, design intent | modeling | sketch-fully-defined, extrude-cut-mirror, configurations, material-properties, api-basics | sw_sketch, sw_feature, sw_call (I) | flange | ◐ guide short: feature choice per shape (revolve, shell, loft, sweep), equations, references; materials |
-| Reading drawings, images, PDF | (drafting set for the conventions) | drawing-reading | sw_image (I) | flange from an image | ◐ guide `reading-drawings` missing (photos, sketches by hand, PDF vector) |
+| Reading drawings, images, PDF | reading-drawings | drawing-reading | sw_image (I) | flange from an image | ◐ no exercise from a photo, a hand sketch or a third-angle / inch drawing |
 | Drafting: standards map, sheets, title block, lines, scales | drafting-standards, drafting-sheets | drawings, iram-title-block | sw_drawing (I) | flange, shaft-pulley | ✔ (IRAM margins and folding: follow the template) |
 | Views, sections and cuts | drafting-views-sections | drawing-section-scope, assembly-section-hatch | sw_drawing section (I) | shaft-pulley | ◐ ribs, half and local sections not automated |
 | Dimensioning | drafting-dimensioning | dimxpert-drawing-frames-iram | sw_drawing (I) | flange | ◐ worked examples (functional dimensioning of a turned part) missing |

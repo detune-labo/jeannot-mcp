@@ -34,6 +34,9 @@
   (projection, choice of views, hidden edges, other views, sections), `drafting-dimensioning`, `drafting-tolerances`
   (size tolerances, fits, ISO 2768, geometrical tolerances, datums, DimXpert), `drafting-threads-finishes-welds` and
   `drafting-assemblies` (parts list, balloons).
+- New guide `reading-drawings`: what each kind of source gives and risks (CAD PDF, photo or scan of a drawing, low
+  resolution, hand sketch, photo of a part, 3D view), title block and notes first (third angle, inch, ASME), limits modeled
+  at the mean value and said so, ambiguities confirmed before modeling, the model checked against the source.
 - `tests/protocol.ps1` checks the knowledge base: every guide and recipe in `guide/index`, every `guide/…` and `recipe/…`
   reference resolves, Spanish keywords present, no byte order mark (one recipe title carried it into the resource list).
 
