@@ -1,4 +1,4 @@
-﻿# Toolbox standard parts (bearings, bolts, nuts, washers, keys) as workspace copies of the Toolbox masters
+# Toolbox standard parts (bearings, bolts, nuts, washers, keys) as workspace copies of the Toolbox masters
 Status: verified on SOLIDWORKS 2026 (34.0). Keywords / ES: Toolbox, piezas normalizadas, rodamiento, tornillo, tuerca, arandela, chaveta, maestro.
 
 ## First: is Toolbox on?

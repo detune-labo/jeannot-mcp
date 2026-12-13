@@ -1,4 +1,5 @@
 # Assemblies
+Keywords / ES: ensamblaje, ensamble, conjunto, subensamblaje, relaciones de posición, componente fijo, componente base, interferencias.
 Commands: `sw_docs_search mate scope=ui`; tutorials: `tutorial/otassemblymates`, `tutorial/otassemblymotion`; API: `IAssemblyDoc.AddComponent5`,
 `IAssemblyDoc.CreateMate` + `CreateMateData` (`sw_api_reflect name=swMateType_e`).
 

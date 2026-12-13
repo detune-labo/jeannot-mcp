@@ -1,4 +1,5 @@
 # Design for manufacturing — quick checklist
+Keywords / ES: fabricabilidad, diseño para fabricación, mecanizado, torneado, fresado, fundición, moldeo, chapa, costos, DFMXpress.
 Use with `sw_measure`, `sw_check`, `sw_view` and, when licensed, the DFMXpress / Costing tools (`sw_docs_search dfmxpress scope=ui`).
 
 ## Machining

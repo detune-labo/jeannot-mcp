@@ -1,5 +1,6 @@
 # Fully defined sketches: geometry, relations, named dimensions, mirroring
 Status: verified on SOLIDWORKS 2026 (34.0.0)
+Keywords / ES: croquis totalmente definido, subdefinido, sobredefinido, relaciones, cotas con nombre, simetría de croquis, sin relación Fija.
 
 ## Fast path: sw_sketch
 ```json

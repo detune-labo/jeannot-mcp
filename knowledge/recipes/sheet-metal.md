@@ -1,5 +1,6 @@
 # Sheet metal: base flange (open/closed profile), multibody, normal cuts, unfolding check
 Status: verified on SOLIDWORKS 2026 (34.0.0) — 5-body part, all bodies unfold
+Keywords / ES: chapa metálica, brida base, perfil abierto, perfil cerrado, cuerpos múltiples, corte normal, desplegar.
 
 ## Base flange (2026 API: CreateDefinition + CreateFeature)
 `InsertSheetMetalBaseFlange2` is superseded. With sw_feature:

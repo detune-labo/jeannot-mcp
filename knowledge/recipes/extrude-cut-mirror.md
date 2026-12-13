@@ -1,5 +1,6 @@
 # Extrude, cut, mirror features and bodies
 Status: verified on SOLIDWORKS 2026 (34.0.0)
+Keywords / ES: extruir saliente, corte extruido, simetría de operaciones, simetría de cuerpos, cuerpos.
 
 ## Boss extrude — IFeatureManager.FeatureExtrusion3 (23 args)
 With sw_call only the relevant ones are needed (the rest default to 0/false and are listed):

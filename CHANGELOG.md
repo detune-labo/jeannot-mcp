@@ -21,6 +21,15 @@
     DimXpert and never drawn, every datum and frame checked zoomed in before issuing.
   - `usage`, new section 1g "Working rules": tools first, no invented data, assumptions and shortcuts always reported,
     verify before saying something does not exist, check the UI before asking the user for a manual step.
+- **Knowledge map:** `guide/index` says what to read before each task (criteria guides, verified recipes, main tools). The
+  server instructions and the four prompts point to it; prompts ask for the assumptions and shortcuts at the end.
+  `knowledge/COVERAGE.md` (for maintainers) lists, per topic, the guide, recipes, tool, tests, bench exercise and gaps.
+- **Searching guides and recipes in Spanish works:** accents are folded on both sides (words such as "sección" or "caño"
+  were split at the accented letter), Spanish stop words are dropped, a note matching most of the words is listed after
+  those matching all (marked `[3/4 words]`), and no match says so instead of an empty answer. The help index is unchanged.
+  Every guide and recipe now has a `Keywords / ES:` line (15 had none).
+- `tests/protocol.ps1` checks the knowledge base: every guide and recipe in `guide/index`, every `guide/…` and `recipe/…`
+  reference resolves, Spanish keywords present, no byte order mark (one recipe title carried it into the resource list).
 
 ## 0.3.1 — 2026-12-11
 - **Datums on a dimension now drawn as ISO 5459 asks** (found by the user on the flange drawing):

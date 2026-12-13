@@ -1,4 +1,5 @@
 # Modeling: design intent and robust part models
+Keywords / ES: modelado, intención de diseño, croquis totalmente definido, relaciones, cotas con nombre, operaciones, simetría, redondeo, chaflán, matriz, ecuaciones, sin relación Fija.
 Domain map for parts. Details of any command: `sw_docs_search scope=ui`, workflows: `scope=tutorial` (lessons, multibody, equations, configurations, surfaces).
 
 ## Design intent first

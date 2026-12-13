@@ -1,5 +1,6 @@
 # API basics: units, connection, templates, views, dimensions input, C# 5
 Status: verified on SOLIDWORKS 2026 (34.0.0), Spanish UI
+Keywords / ES: conceptos básicos de la API, unidades, metros, radianes, plantillas, conexión, C# 5, ingreso de cotas.
 
 ## Rules
 - **Units are always meters and radians** in the API, whatever the document units. `Sw.Mm(x)`, `Sw.In(x)`, `Sw.Deg(x)`, `Sw.U("20mm")`.

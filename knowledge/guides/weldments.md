@@ -1,4 +1,5 @@
 # Weldments (structural frames)
+Keywords / ES: piezas soldadas, miembro estructural, perfil, recortar/extender, lista de cortes, cordón de soldadura, bastidor, estructura.
 Commands: `sw_docs_search "structural member" scope=ui`; tutorial: `sw_docs_toc node=tutorial/otweldments`; API: `sw_api_reflect name=IFeatureManager.InsertStructuralWeldment5`, `IStructuralMemberGroup`.
 
 ## Workflow

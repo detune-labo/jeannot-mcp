@@ -278,6 +278,20 @@ namespace Jeannot
         static readonly Regex Camel = new Regex(@"[A-Z]?[a-z]+|[A-Z]+(?![a-z])|[0-9]+", RegexOptions.Compiled);
         static readonly HashSet<string> Stop = new HashSet<string>("a an and are as at be by for from has in is it of on or that the this to with you your can not system".Split(' '));
 
+        // Spanish words too common to tell guides and recipes apart (their keywords are given in Spanish as well).
+        static readonly HashSet<string> StopEs = new HashSet<string>(
+            "de del la las el los lo un una unos unas y o u e en con sin por para que se su sus al es son como mas pero".Split(' '));
+
+        /// Tokens for guides and recipes: accents folded (sección = seccion, caño = cano) so that Spanish words stay whole
+        /// (the help index keeps Tokens as it is, so an index built before stays valid), and Spanish stop words dropped.
+        public static IEnumerable<string> NoteTokens(string s)
+        {
+            var d = (s ?? "").Normalize(NormalizationForm.FormD);
+            var sb = new StringBuilder(d.Length);
+            foreach (var c in d) if (System.Globalization.CharUnicodeInfo.GetUnicodeCategory(c) != System.Globalization.UnicodeCategory.NonSpacingMark) sb.Append(c);
+            return Tokens(sb.ToString()).Where(t => !StopEs.Contains(t));
+        }
+
         public static IEnumerable<string> Tokens(string s)
         {
             foreach (Match m in Word.Matches(s))
@@ -422,14 +436,23 @@ namespace Jeannot
             if (wantNotes)
             {
                 // Few files: plain scoring by term occurrences, always listed first (they are verified knowledge).
+                // Guides and recipes carry Spanish keywords: accents are folded on both sides (an agent may type "seccion"),
+                // Spanish stop words are dropped, and a note matching most of the terms is listed after those matching all.
+                var nterms = NoteTokens(query).Distinct().ToList();
+                int need = nterms.Count <= 2 ? nterms.Count : (nterms.Count * 2 + 2) / 3;
                 foreach (var note in Notes().Where(x => scope == "all" || x.Scope == scope)
-                    .Select(x => { var toks = Tokens(File.ReadAllText(x.File, Encoding.UTF8)).ToList(); var tt = new HashSet<string>(Tokens(x.Title));
-                        return new { x, s = terms.Count(t => toks.Contains(t)) == terms.Count ? terms.Sum(t => toks.Count(k => k == t)) + 10 * terms.Count(t => tt.Contains(t)) : 0 }; })
+                    .Select(x => { var toks = NoteTokens(File.ReadAllText(x.File, Encoding.UTF8)).ToList(); var tt = new HashSet<string>(NoteTokens(x.Title));
+                        int hit = nterms.Count(t => toks.Contains(t));
+                        return new { x, hit, s = hit >= need && hit > 0 ? 1000 * hit + nterms.Sum(t => toks.Count(k => k == t)) + 10 * nterms.Count(t => tt.Contains(t)) : 0 }; })
                     .Where(x => x.s > 0).OrderByDescending(x => x.s).Take(scope == "all" ? 3 : n))
                 {
-                    sb.Append(note.x.Id).Append(note.x.User ? " (learned)" : "").Append("  ").Append(note.x.Title).Append('\n');
+                    sb.Append(note.x.Id).Append(note.x.User ? " (learned)" : "").Append("  ").Append(note.x.Title);
+                    if (note.hit < nterms.Count) sb.Append("  [").Append(note.hit).Append('/').Append(nterms.Count).Append(" words]");
+                    sb.Append('\n');
                     shown++;
                 }
+                if (shown == 0 && scope != "all")
+                    sb.Append("No " + scope + " matches. Try fewer or other words (English or Spanish), scope=all, or read guide/index (what to read for each task).");
             }
             if (scope != "recipe" && scope != "guide")
             {

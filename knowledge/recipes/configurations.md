@@ -1,5 +1,6 @@
 # Configurations: per-configuration values, design tables, export per configuration
 Status: verified on SOLIDWORKS 2026 (34.0.0)
+Keywords / ES: configuraciones, tabla de diseño, familia de piezas, variantes, valores por configuración, exportar.
 
 ## Per-configuration values through the API (reliable)
 ```csharp

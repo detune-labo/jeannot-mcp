@@ -155,6 +155,8 @@ namespace Jeannot
             "For work of several steps keep the user informed with sw_progress (task+total at the start, step+text per step, done at the end). " +
             "If a call answers STOPPED, the user pressed Stop: stop and ask. A [teach] block is an action the user demonstrated by hand: reproduce it and sw_learn it.\n" +
             "Blocking SOLIDWORKS dialogs are answered for you and reported as [dialog] lines: if one was cancelled, save inside the workspace and retry.\n" +
-            "Full guide: resource jeannot://guide (or sw_docs_read id=guide/usage).";
+            "Before a task, read guide/index (what to read for each task: criteria guides and verified recipes) and follow the working rules " +
+            "of guide/usage section 1g: no invented data; always report assumptions and shortcuts at the end.\n" +
+            "Full guide: resource jeannot://guide (or sw_docs_read id=guide/usage); map: jeannot://guide/index.";
     }
 }

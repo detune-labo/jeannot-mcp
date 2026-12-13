@@ -1,5 +1,6 @@
 # Assemblies: insert components, fix the base, mates chosen by geometry, interference check
 Status: verified on SOLIDWORKS 2026 (34.0.0)
+Keywords / ES: ensamblaje, insertar componentes, relaciones de posición, coincidente, concéntrica, componente fijo, interferencias.
 
 **Use the tool first:** `sw_mate` (insert / add / list / delete; guide/usage §1e2) does all of this without code. The
 API below is for what it does not cover (gear, cam, screw mates…).

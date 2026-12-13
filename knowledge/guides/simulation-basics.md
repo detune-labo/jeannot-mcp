@@ -1,4 +1,5 @@
 # Simulation basics (SOLIDWORKS Simulation / SimulationXpress)
+Keywords / ES: simulación, estudio estático, sujeción, cargas, presión, malla, tensión de von Mises, factor de seguridad, desplazamiento.
 User help: `sw_docs_search "static study" scope=ui` (books ui/cworks, ui/cwbasics); tutorials `tutorial/cwonlinetutorial`, `tutorial/otsim*`.
 API: load the add-in first (`sw_addin {"load":"Simulation"}`, or `Sw.AddIn(swApp, "Simulation")` in scripts) → `CwAddincallback.CosmosWorks` → `ActiveDoc` → `StudyManager`.
 The complete verified flow (study, fixture, pressure, mesh, run, results) and its traps are in recipe/simulation-static.

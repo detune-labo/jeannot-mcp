@@ -280,20 +280,20 @@ namespace Jeannot
     {
         static readonly string[][] All = {
             new[] { "model-part", "Model a part from a description or drawing, with design intent and fully defined sketches.", "what",
-                "Model this part in SOLIDWORKS: {what}\n\nWork like a careful designer: read guide/modeling first. Decide the design intent (origin, symmetry, " +
+                "Model this part in SOLIDWORKS: {what}\n\nWork like a careful designer: read guide/index and the guides it names for this task (guide/modeling at least). Decide the design intent (origin, symmetry, " +
                 "what must stay parametric). For each feature: look up anything unfamiliar (sw_docs_search ui/api/recipe), build with sw_sketch " +
-                "(fully defined, named dimensions) and sw_feature/sw_call/sw_run, then sw_check and sw_view. Finish with sw_measure and a short summary of the tree and assumptions." },
+                "(fully defined, named dimensions) and sw_feature/sw_call/sw_run, then sw_check and sw_view. Finish with sw_measure and a short summary of the tree, the assumptions and any shortcut taken." },
             new[] { "production-drawing", "Make a manufacturing drawing of the active part or assembly.", "standard",
-                "Make a production drawing of the active model. Standard: {standard} (default ISO, first-angle). Read guide/drafting-standards first. " +
+                "Make a production drawing of the active model. Standard: {standard} (default ISO, first-angle). Read guide/index and the guides and recipes it names for drawings (guide/drafting-standards at least). " +
                 "Choose views and scale, dimension for manufacturing (functional dimensions, no redundancy, tolerances where needed), add title block data, " +
-                "BOM/balloons for assemblies. Verify with sw_check (no dangling annotations) and sw_view. Export PDF with sw_file save." },
+                "BOM/balloons for assemblies. Verify with sw_check (no dangling annotations) and sw_view. Export PDF with sw_file save. End with the assumptions and any shortcut taken." },
             new[] { "learn-action", "Learn how to do something new in SOLIDWORKS and save it as a recipe.", "action",
                 "Goal: learn how to '{action}' through the API. 1) sw_docs_search scope=ui (what it is, options) 2) scope=api and tutorial 3) sw_api_reflect for signatures " +
                 "4) try it on a small test model, verify with sw_check/sw_view/sw_inspect 5) if no API is found, ask me to do it once by hand: sw_journal mark=true, then since_mark=true " +
                 "6) save the verified procedure with sw_learn (purpose, code, traps, source ids)." },
             new[] { "review-model", "Critique the active model or drawing against design and drafting good practice.", "focus",
-                "Review the active document. Focus: {focus}. Use sw_tree, sw_check, sw_measure, sw_view (grid) and sw_inspect. Compare against guide/modeling, " +
-                "guide/drafting-standards and the process guide that applies. Report concrete findings with evidence, most important first; do not change the model." },
+                "Review the active document. Focus: {focus}. Use sw_tree, sw_check, sw_measure, sw_view (grid) and sw_inspect. Compare against guide/index and the guides it names (guide/modeling, " +
+                "guide/drafting-standards and the process guide that applies). Report concrete findings with evidence, most important first; do not change the model." },
         };
 
         public static object[] List()

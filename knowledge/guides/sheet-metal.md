@@ -1,4 +1,5 @@
 # Sheet metal design rules
+Keywords / ES: chapa metálica, brida base, pliegue, radio de pliegue, factor K, desplegado, alivio, plegadora.
 API recipe: recipe/sheet-metal. Commands and options: `sw_docs_search "base flange" scope=ui`; tutorial: `sw_docs_toc node=tutorial/otsheetmetal`.
 
 ## Rules of thumb (confirm with the fabricator's tooling chart — sources give slightly different numbers)

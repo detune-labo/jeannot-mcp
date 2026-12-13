@@ -1,4 +1,5 @@
 # Using Jeannot — how an agent should drive SOLIDWORKS
+Keywords / ES: uso de Jeannot, flujo de trabajo, aprender, recetas, ayuda, API, complementos, reglas de trabajo, supuestos, atajos, rosca cosmética, chaflán, enseñar a mano.
 
 Jeannot does not hard-code operations. It gives four universal mechanisms: **read** every installed manual, **discover** the exact API,
 **act** on any object, and **learn** from what works or from what the user does by hand. Use them in this loop.

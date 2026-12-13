@@ -1,5 +1,6 @@
 # Material and custom properties
 Status: verified on SOLIDWORKS 2026 (34.0.0)
+Keywords / ES: material, asignar material, propiedades personalizadas, densidad, masa.
 
 ## Material
 ```csharp
