@@ -3,6 +3,12 @@ Keywords / ES: complementos, Simulation, Motion, Flow Simulation, Plastics, Rout
 Add-ins are often installed but off: `sw_addin` lists them, `load=` turns one on for this session (never at start-up
 unless the user asks). A missing one: ask for a screenshot of Tools > Add-Ins (Herramientas > Complementos) before
 concluding it is not there (guide/usage 1). Licences differ: an add-in that loads may still refuse to work without its licence.
+- `sw_addin` lists what is **registered** on the PC; Tools > Add-Ins shows only what the **licence** offers (on a Premium
+  licence: FeatureWorks, MBD, Motion, Routing, Simulation, Toolbox Library and Utilities, Utilities, and "other add-ins").
+  Registered add-ins missing from that dialog (CAM, Composer, Flow, Plastics, Costing, Design Checker, TolAnalyst on that
+  PC) may load but not work: when the user's dialog does not show it, say so instead of trying it.
+- Some add-ins are invisible to Jeannot: **3DCloudByMe Plug-in** (3DEXPERIENCE) leaves nothing in the registry. Ask the
+  user (screenshot of the dialog) when one is expected but missing.
 
 | Add-in | Use | How the API reaches it | In Jeannot |
 |---|---|---|---|

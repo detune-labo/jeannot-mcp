@@ -11,6 +11,7 @@
 - `sw_addin` lists **SOLIDWORKS Motion** (a COM class in no AddIns key) and **SOLIDWORKS MBD** (built in, loaded by name;
   state shown as `[?]`, start-up flag in its own key), which were missing; add-ins known only by a class name
   ("FuncFeatApp Class") show their DLL. Motion and MBD load and unload by title.
+- `tests/integration.ps1` unloads Simulation after its study unless it was already on (the user's add-ins stay as they were).
 - New guide `addins`: each add-in's use, how the API reaches it (entry points checked by reflection) and what Jeannot
   covers today.
 - **Evaluation exercises** in `exercises/`: four original statements with expected answers and acceptance criteria

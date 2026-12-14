@@ -459,12 +459,16 @@ if (Test-Path 'Registry::HKEY_CLASSES_ROOT\CLSID\{aaa617dc-b47f-4c15-94d4-268597
 Check "no bare COM class names" (-not ($o -match "Class\s+\{")) $o
 
 Section "simulation (skipped without a Simulation license)"
-if ((Tool "sw_addin" "{}") -match "Simulation") {
+$addins = Tool "sw_addin" "{}"
+if ($addins -match "Simulation") {
+    # the test leaves the user's add-ins as it found them: Simulation is unloaded again unless it was on before
+    $simWasOn = $addins -match "\[on\]\s+Simulation"
     Tool "sw_file" '{"action":"new","kind":"part","units":"mm"}' | Out-Null
     $o = Tool "sw_run" ('{"file":' + ((Join-Path $PSScriptRoot "..\examples\simulation-cantilever.cs") | ConvertTo-Json) + '}')
     $m = [regex]::Match($o, "URES max ([0-9.]+) mm.*von Mises max ([0-9.]+) MPa")
     Check "cantilever matches beam theory (5%)" ($m.Success -and [math]::Abs([double]$m.Groups[1].Value - 0.075) -lt 0.00375 -and [math]::Abs([double]$m.Groups[2].Value - 30) -lt 1.5) $o
     Tool "sw_file" '{"action":"close","discard":true}' | Out-Null
+    if (-not $simWasOn) { Tool "sw_addin" '{"unload":"Simulation"}' | Out-Null }
 }
 
 Section "parameters"
