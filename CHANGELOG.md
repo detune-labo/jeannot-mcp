@@ -36,6 +36,7 @@
   were split at the accented letter), Spanish stop words are dropped, a note matching most of the words is listed after
   those matching all (marked `[3/4 words]`), and no match says so instead of an empty answer. The help index is unchanged.
   Every guide and recipe now has a `Keywords / ES:` line (15 had none).
+  Light stemming on both sides: another form of a word finds the note ("desplegado" finds "desplegar").
 - **Drafting guides, split by subject** (ISO as the base, IRAM equivalents, ASME differences, Spanish keywords):
   `drafting-standards` is now the start page (map of ISO / IRAM / ASME standards by topic, which guide covers what, the
   review checklist); new `drafting-sheets` (sizes, title block, lines, lettering, scales), `drafting-views-sections`

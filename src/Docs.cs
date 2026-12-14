@@ -289,7 +289,19 @@ namespace Jeannot
             var d = (s ?? "").Normalize(NormalizationForm.FormD);
             var sb = new StringBuilder(d.Length);
             foreach (var c in d) if (System.Globalization.CharUnicodeInfo.GetUnicodeCategory(c) != System.Globalization.UnicodeCategory.NonSpacingMark) sb.Append(c);
-            return Tokens(sb.ToString()).Where(t => !StopEs.Contains(t));
+            return Tokens(sb.ToString()).Where(t => !StopEs.Contains(t)).Select(Stem);
+        }
+
+        // Light stemming for guides and recipes, both sides: "desplegado" and "desplegar" -> "despleg", "threads" -> "thread",
+        // "bending" -> "bend". Longest ending first; the stem keeps at least 4 letters, so short words stay as they are.
+        static readonly string[] Endings = { "aciones", "iciones", "amiento", "imiento", "acion", "icion", "mente", "ados", "adas",
+            "idos", "idas", "ando", "iendo", "ing", "ado", "ada", "ido", "ida", "ar", "er", "ir", "es", "ed", "s" };
+        static string Stem(string w)
+        {
+            if (w.Length < 6 || char.IsDigit(w[w.Length - 1])) return w;
+            foreach (var e in Endings)
+                if (w.EndsWith(e, StringComparison.Ordinal) && w.Length - e.Length >= 4) return w.Substring(0, w.Length - e.Length);
+            return w;
         }
 
         public static IEnumerable<string> Tokens(string s)

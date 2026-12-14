@@ -17,7 +17,9 @@ $lines = @(
   # Guides and recipes in Spanish: accents folded (typed without them here), stop words dropped, most words enough
   '{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"sw_docs_search","arguments":{"query":"que leer antes de cada tarea","scope":"guide","n":3}}}',
   '{"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"sw_docs_search","arguments":{"query":"alcance de seccion para que no se corten","scope":"recipe","n":3}}}',
-  '{"jsonrpc":"2.0","id":12,"method":"tools/call","params":{"name":"sw_docs_search","arguments":{"query":"zzqx wwqy","scope":"recipe","n":3}}}'
+  '{"jsonrpc":"2.0","id":12,"method":"tools/call","params":{"name":"sw_docs_search","arguments":{"query":"zzqx wwqy","scope":"recipe","n":3}}}',
+  # another form of the word: "desplegado" finds the recipe whose keywords say "desplegar"
+  '{"jsonrpc":"2.0","id":13,"method":"tools/call","params":{"name":"sw_docs_search","arguments":{"query":"chapa desplegado","scope":"recipe","n":3}}}'
 )
 $psi = New-Object System.Diagnostics.ProcessStartInfo $exe
 $psi.UseShellExecute = $false; $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
@@ -46,6 +48,8 @@ $t10 = $r[10].result.content[0].text; $t11 = $r[11].result.content[0].text; $t12
 Check "Spanish search finds guide/index" ($t10 -match "^guide/index") (($t10 -split "`n")[0])
 Check "Spanish search without accents, one word missing, finds the recipe" ($t11 -match "recipe/drawing-section-scope") (($t11 -split "`n")[0])
 Check "no guide/recipe match says so" ($t12 -match "^No recipe matches") ""
+$t13 = $r[13].result.content[0].text
+Check "another form of the word finds the recipe (desplegar = desplegado)" ($t13 -match "^recipe/sheet-metal") (($t13 -split "`n")[0])
 # The example config must stay valid JSON (backslashes escaped), or a copied file silently gives the defaults.
 $example = Join-Path $PSScriptRoot "..\jeannot.config.example.json"
 $cfg = $null; try { $cfg = Get-Content $example -Raw | ConvertFrom-Json } catch { }

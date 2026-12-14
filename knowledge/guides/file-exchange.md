@@ -1,4 +1,4 @@
-# File exchange: formats, versions and imports
+# File exchange: export, import, formats and versions
 Keywords / ES: exportar, importar, STEP, IGES, Parasolid, STL, 3MF, DXF, DWG, PDF, versión de archivo, guardar como versión anterior, archivos neutros, impresión 3D, corte láser.
 Jeannot: `sw_file save path=<name>.<ext>` exports by extension, only inside the workspace; `sw_file info` tells a file's
 SOLIDWORKS version and missing references before opening it. A drawing saved as `.pdf` exports every sheet.
