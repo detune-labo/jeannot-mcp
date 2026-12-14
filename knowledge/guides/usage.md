@@ -35,6 +35,10 @@ memory but there is no object (loaded without an API, or unloaded during this se
 the ones loaded at every start; `startup:true|false` changes that (per user, HKCU): only when the user asks for it, since many users
 want add-ins off by default. For a task, `load` is enough: it lasts until SOLIDWORKS closes. In scripts `Sw.AddIn(swApp, "<title>")`
 returns the add-in object, if it has one.
+Some add-ins have no add-in object and are driven through the document instead: **SOLIDWORKS Motion** (load it, then
+`doc.Extension.GetMotionStudyManager()` → `IMotionStudyManager`, interop `swmotionstudy`), **SOLIDWORKS MBD** (built in,
+listed as `[?]` because its state cannot be read: `load` it when needed). Add-ins registered under a class name only are
+listed with their DLL, e.g. `FuncFeatApp Class (sldfuncfeat.dll)`.
 Parameters: numbers may be sent as text (`"0.05"`): Jeannot converts them by the tool's schema, and bare numbers are in
 document units (give a unit, `"0.05mm"`, to be explicit). A parameter a tool does not read is reported in a `warning: … has
 no parameter …` line with the list of the ones it has: fix the call instead of assuming it was used.

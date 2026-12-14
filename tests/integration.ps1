@@ -453,6 +453,10 @@ $o = Tool "sw_addin" "{}"
 $apps = Get-ChildItem 'HKLM:\SOFTWARE\SolidWorks\Applications' -ErrorAction SilentlyContinue | ForEach-Object { $_.PSChildName }
 if ($apps -contains "SOLIDWORKS Routing") { Check "Routing listed" ($o -match "SOLIDWORKS Routing") $o }
 Check "translators not listed as add-ins" (-not ($o -match "SldTrans|SOLIDWORKS DXF3D|SOLIDWORKS Inventor")) $o
+# MBD is built in (loaded by name); Motion is a COM class in no AddIns key: both were missing from the list
+Check "MBD listed as built-in" ($o -match "\[\?\]\s+SOLIDWORKS MBD") $o
+if (Test-Path 'Registry::HKEY_CLASSES_ROOT\CLSID\{aaa617dc-b47f-4c15-94d4-268597ef8534}') { Check "Motion listed" ($o -match "SOLIDWORKS Motion") $o }
+Check "no bare COM class names" (-not ($o -match "Class\s+\{")) $o
 
 Section "simulation (skipped without a Simulation license)"
 if ((Tool "sw_addin" "{}") -match "Simulation") {

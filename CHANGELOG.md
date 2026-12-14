@@ -8,6 +8,14 @@
   (a newer one opens view only), and for assemblies and drawings their references, the missing ones named.
 - `sw_file open`: a file from a newer SOLIDWORKS says so (view only: no rebuild, change or save), and load errors and
   warnings are named instead of given as numbers.
+- `sw_addin` lists **SOLIDWORKS Motion** (a COM class in no AddIns key) and **SOLIDWORKS MBD** (built in, loaded by name;
+  state shown as `[?]`, start-up flag in its own key), which were missing; add-ins known only by a class name
+  ("FuncFeatApp Class") show their DLL. Motion and MBD load and unload by title.
+- New guide `addins`: each add-in's use, how the API reaches it (entry points checked by reflection) and what Jeannot
+  covers today.
+- **Evaluation exercises** in `exercises/`: four original statements with expected answers and acceptance criteria
+  (turned flange with DimXpert and drawing, bracket from an incomplete spec, shaft assembly with Toolbox parts and
+  section, sheet-metal bracket with a DXF flat pattern), to be solved by a new agent at each release.
 - **Knowledge:** new recipes `drawing-section-scope` (assembly sections: components not cut, auto hatch, arrow side, label
   CORTE), `conduit-3d-sketch-sweep` (conduits and cables without Routing, defined by relations and dimensions, not Fixed)
   and `routing-conduit-api-limits` (what the Routing API can and cannot do for conduit). `assembly-section-hatch` corrected:

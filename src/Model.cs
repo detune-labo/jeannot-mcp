@@ -69,9 +69,9 @@ namespace Jeannot
                 var sb = new StringBuilder();
                 var mods = Sw.LoadedModules();
                 foreach (var x in Sw.AddIns(app))
-                    sb.Append(Sw.AddInLoaded(app, x) ? "[on]  " : Sw.AddInDllLoaded(x, mods) ? "[dll] " : "[off] ").Append(x.Title ?? "?").Append(Sw.AddInStartup(x) ? "  (starts with SOLIDWORKS)" : "")
+                    sb.Append(x.BuiltIn ? "[?]   " : Sw.AddInLoaded(app, x) ? "[on]  " : Sw.AddInDllLoaded(x, mods) ? "[dll] " : "[off] ").Append(x.Title ?? "?").Append(Sw.AddInStartup(x) ? "  (starts with SOLIDWORKS)" : "")
                       .Append(x.ProgId != null ? "  progid " + x.ProgId : "").Append("  {").Append(x.Guid).Append("}\n");
-                sb.Append("[on] = loaded (SOLIDWORKS returns its add-in object); [dll] = its DLL is in memory but no object (loaded without API, or unloaded this session). Load with sw_addin {load:'<title>'} (+ startup:true to load it ");
+                sb.Append("[on] = loaded (SOLIDWORKS returns its add-in object); [dll] = its DLL is in memory but no object (loaded without API, or unloaded this session); [?] = built into SOLIDWORKS, its state cannot be read (load it when needed: loading twice is harmless). Load with sw_addin {load:'<title>'} (+ startup:true to load it ");
                 sb.Append("at every start); in scripts Sw.AddIn(swApp, \"<title>\") returns its API object, if it has one.");
                 return Result.Text(sb.ToString());
             }
@@ -85,7 +85,7 @@ namespace Jeannot
                 return Result.Text("UnloadAddIn " + a.Title + ": " + (u == 0 ? "ok" : "code " + u) + (Sw.AddInLoaded(app, a) ? " | still loaded" : " | unloaded") + start, u != 0);
             }
             if (Sw.AddInLoaded(app, a)) return Result.Text(a.Title + " already loaded" + start);
-            if (!File.Exists(a.Path)) return Result.Fail("The DLL of " + a.Title + " does not exist: " + a.Path + " (repair the installation, or activate it in Tools > Add-Ins).");
+            if (!a.BuiltIn && !File.Exists(a.Path)) return Result.Fail("The DLL of " + a.Title + " does not exist: " + a.Path + " (repair the installation, or activate it in Tools > Add-Ins).");
             var st = (swLoadAddinError_e)app.LoadAddIn(a.Path);
             bool obj = Sw.AddInLoaded(app, a), ok = obj || st == swLoadAddinError_e.swSuccess;
             string what = !ok ? "not loaded: " + st + " (license, or not available in this installation; try Tools > Add-Ins)"

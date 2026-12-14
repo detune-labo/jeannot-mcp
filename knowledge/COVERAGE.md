@@ -40,8 +40,9 @@ Legend: ✔ covered · ◐ partial · ✘ missing. Tests: `I` = tests/integratio
 | Other add-ins: Motion, MBD, Design Checker, Costing, CAM, Flow, Plastics, PDM | | | | | ✘ |
 
 ## Bench exercises
-Kept outside the repo for now (they use SOLIDWORKS files). Planned: exercise statements in the repo, without `.SLD*` files,
-solved from scratch by a new agent at each release.
+Original statements in `exercises/` (no SOLIDWORKS files, no third-party drawings), solved from scratch by a new agent at each
+release: 01 turned flange, 02 bracket from an incomplete spec, 03 shaft assembly, 04 sheet-metal bracket. Not yet run.
+Kept outside the repo (third-party material, used only locally):
 - Flange with threaded hub: part from an image, DimXpert, IRAM drawing with section.
 - Shaft-pulley assembly: Toolbox parts, mates, assembly drawing with section and BOM.
 - House electrical installation (Routing): paused until the Routing stage.

@@ -24,6 +24,7 @@ Keywords / ES: mapa, índice, qué leer antes de cada tarea, por dónde empezar,
 | Tolerance stack-up (cadena de tolerancias) | guide/tolanalyst | | sw_addin, sw_call |
 | Production drawing of a part (plano de pieza) | guide/drafting-standards (start), guide/drafting-sheets, guide/drafting-views-sections, guide/drafting-dimensioning, guide/drafting-tolerances, guide/drafting-threads-finishes-welds | recipe/drawings, recipe/iram-title-block, recipe/dimxpert-scheme-to-drawing, recipe/dimxpert-drawing-frames-iram, recipe/dimxpert-datum-on-dimension | sw_drawing (guide/usage 1f), sw_file (PDF) |
 | Assembly drawing, sections, BOM (plano de conjunto, corte, lista de materiales) | guide/drafting-standards (start), guide/drafting-assemblies, guide/drafting-views-sections | recipe/drawing-section-scope, recipe/assembly-section-hatch, recipe/drawings | sw_drawing (section, bom, balloons) |
+| Any add-in: what it does, its API entry, what Jeannot covers (complementos) | guide/addins | | sw_addin, sw_api_reflect |
 | Static analysis (simulación estática) | guide/simulation-basics | recipe/simulation-static | sw_addin, sw_call, sw_run |
 | Conduits, cables, Routing (cañerías, conductos, cableado) | | recipe/routing-conduit-api-limits, recipe/conduit-3d-sketch-sweep | sw_addin, sw_run, sw_progress teach= |
 | Export, import, send files (exportar, importar, versiones) | guide/file-exchange | | sw_file (save by extension, info) |
