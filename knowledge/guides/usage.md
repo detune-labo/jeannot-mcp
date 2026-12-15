@@ -111,7 +111,10 @@ The order matters (recipe/dimxpert-gtol-api-limits); each action ends with the D
    must be saved before the next step).
 2. `action=defaults flatness=0.02 perpendicularity=0.08 position=0.1 runout=0.14 distance=0.1 diameter=0.1` (document
    units): the values the scheme gives its frames and dimensions. Frames are **born** with these values: by API they cannot
-   be edited afterwards without dangling.
+   be edited afterwards without dangling. The scheme also adds Ⓜ to frames of features of size and to their datum references
+   (`mmc`) and to positions (`position_mmc`): give `mmc=false` / `position_mmc=false` unless the drawing asks for Ⓜ (if it
+   asks for Ⓜ on positions only: `mmc=false position_mmc=true`). Runout and other frames refer to the scheme's datums in
+   the order of its `select` (primary, secondary): a frame that must refer to another datum is left to the user (teach).
 3. `action=datum label=A select=[{"face":"plane","normal":"-Z","largest":true}]`, then B, C… on planes or features of size.
    Datums the scheme needs are also created by it on the selected faces.
 4. `action=scheme type=turned|prismatic tolerance=geometric|plusminus pattern=polar|linear select=[primary, secondary…]`:

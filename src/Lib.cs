@@ -46,6 +46,62 @@ namespace Jeannot
             doc.Extension.SetUserPreferenceInteger((int)swUserPreferenceIntegerValue_e.swUnitSystem, 0, sys);
         }
 
+        // ------------------------------------------------------------------ materials
+        /// Assigns a material from the installed databases and reads it back. SetMaterialPropertyName2 only accepts the
+        /// name in the UI language and keeps the previous material, without error, for any other: an English name is
+        /// translated through the English database (same matid), and a name not found fails with the closest names.
+        /// Returns the name applied. config "" = all configurations.
+        public static string Material(ModelDoc2 doc, string name, string config = "")
+        {
+            var part = doc as PartDoc;
+            if (part == null) throw new InvalidOperationException("Material: the active document is not a part.");
+            var app = Conn.App;
+            string lang = app.GetCurrentLanguage() ?? "english";
+            var dbs = MaterialNames(lang);
+            var hit = dbs.FirstOrDefault(m => m.Item3.Equals(name, StringComparison.OrdinalIgnoreCase));
+            if (hit == null && !lang.Equals("english", StringComparison.OrdinalIgnoreCase))
+            {
+                var en = MaterialNames("english").FirstOrDefault(m => m.Item3.Equals(name, StringComparison.OrdinalIgnoreCase));
+                if (en != null) hit = dbs.FirstOrDefault(m => m.Item1 == en.Item1 && m.Item2 == en.Item2);
+            }
+            if (hit == null)
+            {
+                var words = name.ToLowerInvariant().Split(new[] { ' ', ',', '-' }, StringSplitOptions.RemoveEmptyEntries);
+                var close = dbs.Concat(lang.Equals("english", StringComparison.OrdinalIgnoreCase) ? new List<Tuple<string, string, string>>() : MaterialNames("english"))
+                    .Select(m => new { m, s = words.Count(w => m.Item3.ToLowerInvariant().Contains(w)) })
+                    .Where(x => x.s > 0).OrderByDescending(x => x.s).Take(8).Select(x => "'" + x.m.Item3 + "'");
+                throw new ArgumentException("Material '" + name + "' is not in the installed databases. Closest: " + string.Join(", ", close)
+                    + ". Never substitute one silently: ask the user or report it as an assumption.");
+            }
+            part.SetMaterialPropertyName2(config, hit.Item1, hit.Item3);
+            string db; var got = part.GetMaterialPropertyName2(config, out db);
+            if (!string.Equals(got, hit.Item3, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("Material '" + hit.Item3 + "' (" + hit.Item1 + ") was not applied: the part still has '" + got + "'.");
+            return got + " (" + db + ")";
+        }
+
+        /// (database, matid, name) of every material in lang\LANGUAGE\sldmaterials\*.sldmat (UTF-16 XML).
+        public static List<Tuple<string, string, string>> MaterialNames(string language)
+        {
+            var list = new List<Tuple<string, string, string>>();
+            var dir = System.IO.Path.Combine(Interop.InstallDir ?? "", "lang", language, "sldmaterials");
+            if (!System.IO.Directory.Exists(dir)) return list;
+            foreach (var f in System.IO.Directory.GetFiles(dir, "*.sldmat"))
+            {
+                try
+                {
+                    var x = new System.Xml.XmlDocument();
+                    x.Load(f);
+                    var dbName = System.IO.Path.GetFileNameWithoutExtension(f);
+                    int i = 0;   // the databases of every language list the same materials in the same order
+                    foreach (System.Xml.XmlElement m in x.GetElementsByTagName("material"))
+                        list.Add(Tuple.Create(dbName, "#" + (i++) + ":" + m.GetAttribute("matid"), m.GetAttribute("name")));
+                }
+                catch { }
+            }
+            return list;
+        }
+
         /// Length unit of the document: "mm", "in", "cm" or "m", and its size in meters.
         public static string DocUnit(ModelDoc2 doc, out double meters)
         {

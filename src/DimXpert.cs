@@ -123,9 +123,19 @@ namespace Jeannot
                             doc.Extension.SetUserPreferenceDouble((int)swUserPreferenceDoubleValue_e.swPartDimXpertSizeDiameterTolLowerValue, 0, -v);
                             any = true;
                         }
-                        sb.Append(any ? "defaults set (they apply to frames and dimensions the next scheme creates):" : "current defaults (give flatness, perpendicularity, position, runout, profile, distance, diameter… in document units):");
+                        // Ⓜ: the scheme puts it on frames of features of size (perpendicularity of a bore, datum references) and on
+                        // positions unless these are off: the drawing then shows modifiers nobody asked for
+                        var toggles = new[] {
+                            new { k = "mmc", p = swUserPreferenceToggle_e.swPartDimXpertGeometricApplyMMC, d = "Ⓜ on features of size and their datum references" },
+                            new { k = "position_mmc", p = swUserPreferenceToggle_e.swPartDimXpertGeometricPositionAtMMC, d = "Ⓜ on position tolerances" },
+                        };
+                        foreach (var n in toggles)
+                            if (a.TryGetValue(n.k, out o) && o is bool) { doc.Extension.SetUserPreferenceToggle((int)n.p, 0, (bool)o); any = true; }
+                        sb.Append(any ? "defaults set (they apply to frames and dimensions the next scheme creates):" : "current defaults (give flatness, perpendicularity, position, runout, profile, distance, diameter… in document units; mmc, position_mmc true|false):");
                         foreach (var n in names)
                             sb.Append("\n  " + n.k + " = " + F(doc.Extension.GetUserPreferenceDouble((int)n.p, 0) / um) + "  (" + n.d + ")");
+                        foreach (var n in toggles)
+                            sb.Append("\n  " + n.k + " = " + (doc.Extension.GetUserPreferenceToggle((int)n.p, 0) ? "true" : "false") + "  (" + n.d + ")");
                         sb.Append("\n  distance = ±" + F(doc.Extension.GetUserPreferenceDouble((int)swUserPreferenceDoubleValue_e.swPartDimXpertLocationDistanceTolUpperValue, 0) / um));
                         sb.Append("\n  diameter = ±" + F(doc.Extension.GetUserPreferenceDouble((int)swUserPreferenceDoubleValue_e.swPartDimXpertSizeDiameterTolUpperValue, 0) / um));
                         return Result.Text(sb.ToString());

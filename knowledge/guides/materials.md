@@ -29,7 +29,8 @@ to replace the one asked for.
   "AISI 1020" for its properties, with the drawing text as the user wrote it (custom property or a custom material).
 - A material missing from the library: a custom material in a user library with its density and, for simulation, its
   elastic properties from a datasheet; cite the source.
-- English names are accepted in any UI language; the part then shows the localized name (recipe/material-properties).
+- Assign with `Sw.Material` or `sw_call SetMaterialPropertyName2`: English or localized name, checked after applying. The raw
+  API ignores any name not in the UI language without an error (recipe/material-properties).
 
 ## Checks
 - Mass plausible (`sw_measure`): density ≈ 7850 kg/m³ steel, 8000 stainless, 2700 aluminium, 7200 cast iron, 8500 brass,

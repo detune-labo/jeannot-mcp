@@ -1,6 +1,22 @@
 # Changelog
 
 ## 0.4.0 — unreleased
+- **Reviewed against the official MCP server guidelines** (Anthropic's `mcp-server-dev` plugin):
+  - every tool has annotations: `title`, `readOnlyHint`, `destructiveHint` for the tools that can delete or overwrite, and
+    `openWorldHint` false (local only);
+  - errors say what to do next (`next:` with the tool to use);
+  - descriptions describe instead of instructing, and name the sibling tool to use instead (`sw_call`/`sw_run` →
+    `sw_feature`/`sw_sketch`; a part's frames → `sw_dimxpert`).
+- **The active document cannot change under the agent:** if another document became active between two calls (the user
+  switched windows), tools that modify refuse to run until `sw_file activate` names the one to work on; read-only tools
+  go on with a warning. Before, a task went on in the wrong document.
+- **Materials are checked:** `SetMaterialPropertyName2` keeps the previous material, without error, for any name not in the
+  UI language (English included). `sw_call SetMaterialPropertyName2` and the new `Sw.Material(doc, name)` accept the
+  English or the localized name, read it back, and fail with the closest names when it does not exist.
+- `sw_dimxpert defaults mmc=false position_mmc=false`: no Ⓜ added by the scheme to frames of features of size, their datum
+  references and positions (it added them unasked).
+- Tests: paths leaving the workspace (`..`, UNC, another drive) are refused; material by English name and unknown name;
+  the active-document guard; error hints.
 - **A project's own configuration:** `JEANNOT_CONFIG` (set in the `env` of the project's MCP registration) names its
   `jeannot.config.json`, read before the shared one: its workspace and its read-only folders (subfolders included). A
   name that does not exist is reported by `sw_status`, not silently replaced.

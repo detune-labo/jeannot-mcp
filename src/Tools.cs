@@ -30,9 +30,34 @@ namespace Jeannot
         static Dictionary<string, object> T(string name, string desc, Dictionary<string, object> schema, bool readOnly = false)
         {
             var t = new Dictionary<string, object> { { "name", name }, { "description", desc }, { "inputSchema", schema ?? S() } };
-            if (readOnly) t["annotations"] = new Dictionary<string, object> { { "readOnlyHint", true } };
+            string title;
+            Titles.TryGetValue(name, out title);
+            var ann = new Dictionary<string, object> { { "title", title ?? name } };
+            if (readOnly) ann["readOnlyHint"] = true;
+            else
+            {
+                ann["readOnlyHint"] = false;
+                ann["destructiveHint"] = Destructive.Contains(name);
+            }
+            ann["openWorldHint"] = false;   // local: SOLIDWORKS and files on this machine only
+            t["annotations"] = ann;
             return t;
         }
+
+        static readonly Dictionary<string, string> Titles = new Dictionary<string, string> {
+            { "sw_status", "SOLIDWORKS status" }, { "sw_docs_search", "Search docs and guides" }, { "sw_docs_read", "Read a docs page or guide" },
+            { "sw_docs_toc", "Browse docs contents" }, { "sw_api_reflect", "API signatures" }, { "sw_inspect", "Inspect a live object" },
+            { "sw_call", "Call an API method" }, { "sw_feature", "Create or modify a feature" }, { "sw_sketch", "Sketch" },
+            { "sw_run", "Run C# code" }, { "sw_addin", "Add-ins" }, { "sw_command", "Run a UI command or macro" },
+            { "sw_tree", "Feature tree" }, { "sw_check", "Check for problems" }, { "sw_dimxpert", "DimXpert" },
+            { "sw_toolbox", "Toolbox parts" }, { "sw_drawing", "Drawing" }, { "sw_mate", "Assembly mates" },
+            { "sw_measure", "Mass properties" }, { "sw_view", "View image" }, { "sw_image", "Read an image or PDF" },
+            { "sw_selection", "User selection" }, { "sw_journal", "Learn a manual action" }, { "sw_learn", "Save a recipe" },
+            { "sw_file", "Files" }, { "sw_progress", "Progress window" },
+        };
+        /// Tools that can delete or overwrite (sheets, entities, mates, files, anything through the API); the others only add.
+        static readonly HashSet<string> Destructive = new HashSet<string> {
+            "sw_call", "sw_feature", "sw_sketch", "sw_run", "sw_command", "sw_dimxpert", "sw_drawing", "sw_mate", "sw_file", "sw_learn" };
 
         public static object[] List() { return new object[] {
                 T("sw_status", "SOLIDWORKS version, open documents, units, workspace, docs index state, saved $objects.", null, true),
@@ -41,26 +66,26 @@ namespace Jeannot
                 T("sw_docs_toc", "Browse the official tables of contents to discover features and API areas.", S("node", "string", "Empty = books; scope/book (ui/sldworks); tN = children"), true),
                 T("sw_api_reflect", "Exact API signatures from the installed interop: type (members), Type.Member (overloads), enum (values), or a fuzzy name.", S("name!", "string", "IFeatureManager, IFeatureManager.FeatureExtrusion3, swEndConditions_e, weldment", "filter", "string", "Member/value substring"), true),
                 T("sw_inspect", "Live object: type and property values. Target: app|doc|sel[:N]|feature:NAME|def:NAME (feature data)|sketch:NAME|component:NAME|$saved, then /Member to walk.", S("target!", "string", "e.g. def:Boss-Extrude1, doc/FeatureManager, sel:1", "filter", "string", "Property substring", "methods", "boolean", "Also list method names", "save", "string", "Keep it as $name"), true),
-                T("sw_call", "Call any API method / set properties on a target (as sw_inspect). Args by parameter name, missing ones default; '20mm' '30deg' and enum names ok. Results kept as $last.", S("target", "string", "Default doc. e.g. doc/FeatureManager, doc/SketchManager, doc/Extension, app, $obj", "method", "string", "Method or property name", "args", "object", "{paramName: value}", "set", "object", "{Property: value} set before the call", "select", "array", "Selection first (as sw_feature)", "save", "string", "Keep result as $name")),
+                T("sw_call", "Call any API method / set properties on a target (as sw_inspect). Args by parameter name, missing ones default; '20mm' '30deg' and enum names ok. Results kept as $last. Features: sw_feature/sw_sketch report and check more; series and loops: sw_run.", S("target", "string", "Default doc. e.g. doc/FeatureManager, doc/SketchManager, doc/Extension, app, $obj", "method", "string", "Method or property name", "args", "object", "{paramName: value}", "set", "object", "{Property: value} set before the call", "select", "array", "Selection first (as sw_feature)", "save", "string", "Keep result as $name")),
                 T("sw_feature", "Create (type) or modify (modify) any feature via its FeatureData: select -> definition -> calls/set -> create/modify.", S("type", "string", "swFeatureNameID_e, e.g. swFmFillet, swFmLPattern, swFmBaseFlange", "modify", "string", "Existing feature name", "select", "array", "[{name,type}|{type,at:[x,y,z]}|{face|edge:shape,diameter,normal,axis,offset,near…}|{ref:'$x'}|{origin:true}] each with optional mark", "calls", "array", "[{method, args}] e.g. Initialize", "set", "object", "{Property: value}", "name", "string", "Rename the result")),
                 T("sw_sketch", "Declarative sketch: entities, relations and named dimensions in one call; reports fully/under/over defined.", S("plane", "string", "front|top|right|<plane name> (default front)", "face", "array", "[x,y,z] point on a face, or [{face:plane, normal, offset…}] by shape, instead of a plane", "edit", "string", "Edit an existing sketch", "units", "string", "mm|in|m for bare numbers (default document units)", "entities", "array", "[{id, line|cline:[x1,y1,x2,y2] | circle:[cx,cy,r] | arc:[cx,cy,x1,y1,x2,y2,dir] | arc3 | point:[x,y] | rect|crect:[x1,y1,x2,y2] | polygon:[cx,cy,vx,vy,n] | spline:[x,y,...], construction?}]", "relations", "array", "[[\"horizontal\",\"l1\"], [\"coincident\",\"l1.start\",\"origin\"], [\"tangent\",\"l1\",\"a1\"] …] refs: id, id.start|end|center, id.N, rect: id.bottom|right|top|left, origin, $obj", "dims", "array", "[{of:[refs], value, name, dir:h|v, at:[x,y]}]", "name", "string", "Sketch name", "close", "boolean", "Exit the sketch (default true)")),
-                T("sw_run", "Run C# 5 with the full API (all installed interops). In scope: swApp, doc, P(x), Sw helpers (Sw.Mm, Sw.Plane, Sw.Sel, Sw.State…). Full control: use with care.", S("code", "string", "Method body, or a file with 'public static void Run(SldWorks swApp, ModelDoc2 doc, TextWriter output)'", "file", "string", "Script path (workspace-relative ok)")),
-                T("sw_addin", "List add-ins (Simulation, Flow, Routing, CAM, Design Checker…) with their state, or load/unload one. Load before using its API.", S("load", "string", "Title, ProgID, GUID or DLL", "unload", "string", "Same", "startup", "boolean", "Also load it at every SOLIDWORKS start (or not)")),
+                T("sw_run", "Run C# 5 with the full API (all installed interops). In scope: swApp, doc, P(x), Sw helpers (Sw.Mm, Sw.Plane, Sw.Sel, Sw.State…). Full control, no checks: for series and loops; single features are better through sw_feature/sw_sketch.", S("code", "string", "Method body, or a file with 'public static void Run(SldWorks swApp, ModelDoc2 doc, TextWriter output)'", "file", "string", "Script path (workspace-relative ok)")),
+                T("sw_addin", "List add-ins (Simulation, Flow, Routing, CAM, Design Checker…) with their state, or load/unload one. An add-in's API works only while it is loaded.", S("load", "string", "Title, ProgID, GUID or DLL", "unload", "string", "Same", "startup", "boolean", "Also load it at every SOLIDWORKS start (or not)")),
                 T("sw_command", "Run a UI command (swCommands_e name/number, opens its PropertyManager) or a macro (.swp/.swb/.dll).", S("command", "string", "e.g. Extrude or 2010", "macro", "string", "Macro path", "procedure", "string", "Macro procedure (main)")),
                 T("sw_tree", "FeatureManager tree, one line per feature with errors.", S("sub", "boolean", "Include sub-features", "filter", "string", "Type or name substring"), true),
                 T("sw_check", "Problems only: rebuild errors, under/over-defined sketches, DimXpert (dangling, bare, duplicated), unfolding, assembly constraints/interferences, dangling drawing annotations on every sheet.", S("unfold", "boolean", "Test every sheet-metal flat pattern", "interference", "boolean", "Run interference detection", "limit", "integer", "Interfering pairs listed (20)")),
-                T("sw_dimxpert", "DimXpert on the target part, in the order that works: clean -> defaults (frame values) -> datum -> scheme -> size (limits). Reports dangling and duplicated items after each action.", S("action!", "string", "list|clean|defaults|datum|scheme|size|location|delete|views", "select", "array", "Faces as in sw_feature (shape selection: {face:'plane',normal:'-Z'…}); scheme: primary first", "label", "string", "datum: A, B, C…", "type", "string", "scheme: prismatic|turned", "tolerance", "string", "scheme: geometric|plusminus", "pattern", "string", "scheme: polar|linear", "dims", "array", "size: [{nominal|name, limits:[lo,hi] | dev:[lo,hi], style:limit|bilateral|symmetric}]", "items", "array", "delete: [{type:'CircularRunout', not_on:20.065}, {type:'DistanceBetween', nominal:5.7}]", "flatness", "number", "defaults, doc units (also secondary_plane, tertiary_size, tertiary_plane)", "perpendicularity", "number", "defaults", "position", "number", "defaults", "runout", "number", "defaults", "profile", "number", "defaults", "distance", "number", "defaults: ± location", "diameter", "number", "defaults: ± size", "move", "array", "views: annotations to move (datum labels, names or text)", "to", "string", "views: front|top|right… or the annotation view number")),
+                T("sw_dimxpert", "DimXpert on the target part, in the order that works: clean -> defaults (frame values) -> datum -> scheme -> size (limits). Reports dangling and duplicated items after each action.", S("action!", "string", "list|clean|defaults|datum|scheme|size|location|delete|views", "select", "array", "Faces as in sw_feature (shape selection: {face:'plane',normal:'-Z'…}); scheme: primary first", "label", "string", "datum: A, B, C…", "type", "string", "scheme: prismatic|turned", "tolerance", "string", "scheme: geometric|plusminus", "pattern", "string", "scheme: polar|linear", "dims", "array", "size: [{nominal|name, limits:[lo,hi] | dev:[lo,hi], style:limit|bilateral|symmetric}]", "items", "array", "delete: [{type:'CircularRunout', not_on:20.065}, {type:'DistanceBetween', nominal:5.7}]", "flatness", "number", "defaults, doc units (also secondary_plane, tertiary_size, tertiary_plane; mmc, position_mmc: true|false = Ⓜ added by the scheme)", "perpendicularity", "number", "defaults", "position", "number", "defaults", "runout", "number", "defaults", "profile", "number", "defaults", "distance", "number", "defaults: ± location", "diameter", "number", "defaults: ± size", "move", "array", "views: annotations to move (datum labels, names or text)", "to", "string", "views: front|top|right… or the annotation view number")),
                 T("sw_toolbox", "Toolbox standard parts from the Toolbox database, without the add-in UI: browse standards/types, list sizes, make a size = a configuration of one workspace copy per type (master never saved).", S("action!", "string", "browse|sizes|make", "standard", "string", "ISO, DIN, Ansi Metric…", "part", "string", "Type name or number, e.g. 4014, 'Hex Bolt Grade AB (4014)'", "query", "string", "browse: search text", "size", "string", "e.g. M6, 6005, 8x9", "options", "object", "Choices by name, e.g. {Length:30}", "path", "string", "make: file (default Toolbox\\<type>.SLDPRT in the workspace)", "assembly", "string", "make: also insert it into this open assembly")),
-                T("sw_drawing", "The target drawing, placed by geometry (sheet mm, model points mm, dimensions by value): new sheet (A4-A0, format, scale, first angle), views/projected/move/scale/list, section (+ nohatch), annotations (DimXpert or model) + arrange, centermarks, axis, datum, frame (a part's datums and frames come from its DimXpert: drawn ones have no link and are flagged), bom, balloons, title, black, note, edit (move/delete/text/basic of what is on the sheet), sheet (list, delete or clear one, confirm:true).", S("action!", "string", "new|views|projected|move|scale|list|section|nohatch|annotations|arrange|centermarks|axis|datum|frame|bom|balloons|title|black|note|edit|sheet", "model", "string", "new/views: part or assembly", "size", "string", "new: A4|A3|A2|A1|A0", "scale", "string", "1:2 (sheet, view or section)", "views", "array", "['front'] or [{view:'right',at:[x,y],scale}] (front|back|left|right|top|bottom|iso|standard)", "view", "string", "A view: name or number from list", "from", "string", "projected/section: the parent view", "at", "array", "[x,y] sheet mm (view centre, annotation)", "through", "array", "section: model point [x,y,z] mm", "line", "string", "section: vertical|horizontal", "label", "string", "section letter / datum letter", "components", "array", "nohatch: component names", "exclude", "array", "section: components not cut (shaft, key…; fasteners are left uncut by default)", "source", "string", "annotations: dimxpert|model", "edge", "array", "datum/frame: model point on a drawn edge", "dim", "number", "datum/frame: attach to the dimension of this value", "symbol", "string", "frame: flatness|perpendicularity|parallelism|position|runout|total_runout…", "tol", "string", "frame: 0.05", "diameter", "boolean", "frame: Ø zone", "mmc", "boolean", "frame: Ⓜ on the tolerance", "datums", "array", "frame: ['A','C(M)']", "text", "string", "note: text (\\n = new line)", "properties", "object", "title: {DrawnBy:…, Revision:…}", "layout", "string", "balloons: square|circle|top|bottom|left|right")),
+                T("sw_drawing", "The target drawing, placed by geometry (sheet mm, model points mm, dimensions by value): new sheet (A4-A0, format, scale, first angle), views/projected/move/scale/list, section (+ nohatch), annotations (DimXpert or model) + arrange, centermarks, axis, datum, frame (for a part use sw_dimxpert, then annotations: drawn datums and frames have no link and are flagged), bom, balloons, title, black, note, edit (move/delete/text/basic of what is on the sheet), sheet (list, delete or clear one, confirm:true).", S("action!", "string", "new|views|projected|move|scale|list|section|nohatch|annotations|arrange|centermarks|axis|datum|frame|bom|balloons|title|black|note|edit|sheet", "model", "string", "new/views: part or assembly", "size", "string", "new: A4|A3|A2|A1|A0", "scale", "string", "1:2 (sheet, view or section)", "views", "array", "['front'] or [{view:'right',at:[x,y],scale}] (front|back|left|right|top|bottom|iso|standard)", "view", "string", "A view: name or number from list", "from", "string", "projected/section: the parent view", "at", "array", "[x,y] sheet mm (view centre, annotation)", "through", "array", "section: model point [x,y,z] mm", "line", "string", "section: vertical|horizontal", "label", "string", "section letter / datum letter", "components", "array", "nohatch: component names", "exclude", "array", "section: components not cut (shaft, key…; fasteners are left uncut by default)", "source", "string", "annotations: dimxpert|model", "edge", "array", "datum/frame: model point on a drawn edge", "dim", "number", "datum/frame: attach to the dimension of this value", "symbol", "string", "frame: flatness|perpendicularity|parallelism|position|runout|total_runout…", "tol", "string", "frame: 0.05", "diameter", "boolean", "frame: Ø zone", "mmc", "boolean", "frame: Ⓜ on the tolerance", "datums", "array", "frame: ['A','C(M)']", "text", "string", "note: text (\\n = new line)", "properties", "object", "title: {DrawnBy:…, Revision:…}", "layout", "string", "balloons: square|circle|top|bottom|left|right")),
                 T("sw_mate", "Assembly mates by geometry: insert a component (the first is the fixed base, the rest float), add a mate between faces/edges found by shape or base planes, list components (fixed/fully/under-defined) and mates; reports a mate that over-defines.", S("action!", "string", "insert|add|list|float|fix|delete", "type", "string", "add: coincident|concentric|parallel|perpendicular|tangent|distance|angle", "a", "object", "add: {face|edge:…, component} (shape selection) or {plane:front|top|right[, component]}", "b", "object", "add: second reference, same forms as a", "distance", "string", "distance mate, e.g. 20 or '20mm'", "angle", "string", "angle mate, degrees", "align", "string", "aligned|anti_aligned|closest (default)", "flip", "boolean", "Flip the mate", "name", "string", "add: mate name; delete: the mate", "component", "string", "float|fix: component name", "path", "string", "insert: part or assembly file", "at", "array", "insert: where its bounding-box centre lands [x,y,z]", "config", "string", "insert: configuration")),
-                T("sw_measure", "Mass, volume, bounding box, material, configurations, custom properties.", S("bodies", "boolean", "List solid bodies"), true),
+                T("sw_measure", "Mass, volume, bounding box, material, configurations, custom properties. Read-only (material: sw_call SetMaterialPropertyName2 or Sw.Material, checked).", S("bodies", "boolean", "List solid bodies"), true),
                 T("sw_view", "PNG of the active document, background cropped.", S("view", "string", "iso|front|top|right|back|left|bottom|dimetric|trimetric|current|grid (4 views)", "width", "integer", "Pixels (800)", "path", "string", "Save inside the workspace", "region", "array", "Drawings: [x1,y1,x2,y2] sheet mm to zoom into (read details)"), true),
                 T("sw_image", "Read a picture or PDF page (e.g. a drawing to model): info, view/crop a region zoomed, grid with px labels, calibrate px/mm, measure. Coordinates in px of the full image.", S("action", "string", "info|view|crop|grid|calibrate|measure (default view)", "path!", "string", "PNG/JPG/BMP/GIF/TIF/PDF (workspace-relative ok)", "page", "integer", "PDF page (1)", "region", "array", "[x1,y1,x2,y2] px", "grid", "boolean", "Overlay a labelled px grid", "width", "integer", "Output px (max 1600)", "points", "array", "[[x,y],…] px: calibrate (2) / measure", "mm", "number", "calibrate: real distance of the 2 points", "px_per_mm", "number", "calibrate: set directly"), true),
                 T("sw_selection", "What the user selected in SOLIDWORKS: type, SelectByID2 string, point, face/edge geometry. Kept as $sel1…", null, true),
                 T("sw_journal", "Learn a manual action: the API calls SOLIDWORKS recorded in its journal. mark=true first, user acts, then since_mark=true.", S("mark", "boolean", "Remember the current end", "since_mark", "boolean", "Only what came after the mark", "macro", "string", "Read a recorded .swb macro instead"), true),
                 T("sw_learn", "Save a verified recipe (purpose, tested code, traps, source) to the user's knowledge base, searchable later.", S("name!", "string", "kebab-case id", "title", "string", "One-line title", "body!", "string", "Markdown")),
                 T("sw_file", "new | open (STEP/IGES/… import) | info (version against the installed SOLIDWORKS and missing references, without opening) | save (native, or export by extension: .step .pdf .dxf .stl …) | close | activate.", S("action!", "string", "new|open|info|save|close|activate", "path", "string", "File path or document title (activate)", "kind", "string", "new: part|assembly|drawing", "units", "string", "new: mm|in", "read_only", "boolean", "open read-only", "copy", "boolean", "save a copy", "all", "boolean", "close all", "discard", "boolean", "close: lose unsaved changes")),
-                T("sw_progress", "Show the user what you are doing in a small progress window (bar, step, time left; the user can press Stop). Call at the start of a multi-step task, at each step, and done at the end. teach= asks the user to demonstrate an action by hand and waits.", S("task", "string", "Starts a new task (title)", "total", "integer", "Number of steps", "step", "integer", "Current step, 1-based", "text", "string", "What this step does, in the user's language", "eta_s", "number", "Your estimate for the whole task, seconds", "done", "boolean", "Task finished", "teach", "string", "Ask the user to do this by hand; returns the recorded API calls. With no reaction within 20 s it is left as a correction by hand", "manual", "string", "Something a person must check or do by hand (listed in the report and at done)")), };
+                T("sw_progress", "Progress window for the user in multi-step tasks (bar, step, time left, Stop button): task+total starts it, step+text advances, done ends it. teach= asks the user to demonstrate an action by hand and waits.", S("task", "string", "Starts a new task (title)", "total", "integer", "Number of steps", "step", "integer", "Current step, 1-based", "text", "string", "What this step does, in the user's language", "eta_s", "number", "Your estimate for the whole task, seconds", "done", "boolean", "Task finished", "teach", "string", "Ask the user to do this by hand; returns the recorded API calls. With no reaction within 20 s it is left as a correction by hand", "manual", "string", "Something a person must check or do by hand (listed in the report and at done)")), };
         } 
 
         static string Str(Dictionary<string, object> a, string k) { object v; return a.TryGetValue(k, out v) && v != null ? Convert.ToString(v, CultureInfo.InvariantCulture) : null; }
@@ -68,6 +93,17 @@ namespace Jeannot
         static int Int(Dictionary<string, object> a, string k, int def = 0) { object v; return a.TryGetValue(k, out v) && v != null ? Convert.ToInt32(v, CultureInfo.InvariantCulture) : def; }
         static object[] Arr(Dictionary<string, object> a, string k) { object v; return a.TryGetValue(k, out v) ? v as object[] : null; }
         static Dictionary<string, object> Obj(Dictionary<string, object> a, string k) { object v; return a.TryGetValue(k, out v) ? v as Dictionary<string, object> : null; }
+
+        static HashSet<string> readOnlyTools;
+        static HashSet<string> ReadOnlyTools
+        {
+            get
+            {
+                return readOnlyTools ?? (readOnlyTools = new HashSet<string>(List().Cast<Dictionary<string, object>>()
+                    .Where(t => t.ContainsKey("annotations") && Equals(((Dictionary<string, object>)t["annotations"])["readOnlyHint"], true))
+                    .Select(t => (string)t["name"])));
+            }
+        }
 
         static readonly HashSet<string> NoSw = new HashSet<string> { "sw_docs_search", "sw_docs_read", "sw_docs_toc", "sw_api_reflect", "sw_learn", "sw_progress", "sw_image" };
 
@@ -80,8 +116,20 @@ namespace Jeannot
             bool shown = name != "sw_progress";
             if (shown) Progress.ToolStarted(name);
             Result r = null;
+            var changed = DocChange(name);
+            if (changed != null && !ReadOnlyTools.Contains(name))
+            {   // a tool that changes things does not run on a document the agent did not choose
+                var now = DocTitle();
+                r = Result.Fail("Not run: the active document changed from '" + lastDoc + "' to '" + now + "' between calls (not by a tool). "
+                    + "Go on with sw_file activate '" + lastDoc + "', or sw_file activate '" + now + "' if that one is intended.");
+                Progress.ToolFinished(name, a, r);
+                return r;
+            }
             try { r = NoSw.Contains(name) || !Conn.Running ? Dispatch(name, a) : Guarded(name, a); }
             finally { if (shown) Progress.ToolFinished(name, a, r); }
+            // only a tool that can open, create or switch documents moves the reference: a read-only one only warns, so the next tool that modifies still refuses
+            if (!NoSw.Contains(name) && (!ReadOnlyTools.Contains(name) || lastDoc == null)) lastDoc = DocTitle() ?? lastDoc;
+            if (changed != null) r.Texts.Insert(0, changed);
             if (unknown != null) r.Texts.Add(unknown);
             var teach = Progress.TakeTeach();
             if (teach != null) r.Texts.Add(teach);
@@ -90,7 +138,7 @@ namespace Jeannot
 
         // Parameters a tool reads besides its schema (kept out of the schema to keep the tool list short; see guide/usage).
         static readonly Dictionary<string, string[]> Hidden = new Dictionary<string, string[]> {
-            { "sw_dimxpert", new[] { "secondary_plane", "tertiary_size", "tertiary_plane", "again", "compound" } },
+            { "sw_dimxpert", new[] { "secondary_plane", "tertiary_size", "tertiary_plane", "mmc", "position_mmc", "again", "compound" } },
             { "sw_drawing", new[] { "all", "centerlines", "comma", "edges", "flip", "format", "kind", "projection", "template", "threads", "gap", "nth", "do", "match", "by", "dims", "basic", "width", "format", "hidden", "confirm", "name", "replace", "annotations", "fasteners", "autohatch", "debug" } },
             { "sw_toolbox", new[] { "config", "material" } },
             { "sw_mate", new[] { "lock_rotation" } },
@@ -217,6 +265,13 @@ namespace Jeannot
                     case "sw_inspect": return Reflect.Inspect(Str(a, "target"), Str(a, "as"), Str(a, "filter"), Bool(a, "methods"), Str(a, "save"), Int(a, "limit"));
                     case "sw_call":
                         if (Arr(a, "select") != null) { var e = Sw.SelectSpec(Conn.Doc, Arr(a, "select")); if (e != null) return Result.Fail(e); }
+                        if ((Str(a, "method") ?? "").StartsWith("SetMaterialPropertyName", StringComparison.OrdinalIgnoreCase) && Obj(a, "args") != null)
+                        {   // SolidWorks keeps the old material without error for a name it does not know: check it (Sw.Material)
+                            var ma = Obj(a, "args");
+                            var mname = ma.ContainsKey("Name") ? Str(ma, "Name") : ma.Values.Select(v => v as string).Where(v => !string.IsNullOrEmpty(v)).LastOrDefault();
+                            string mcfg = ma.ContainsKey("ConfigName") ? Str(ma, "ConfigName") : "";
+                            if (mname != null) return Result.Text("material: " + Sw.Material(Conn.Doc, mname, mcfg ?? ""));
+                        }
                         return Reflect.Call(Str(a, "target") ?? "doc", Str(a, "method"), Obj(a, "args") ?? Reflect.Positional(Str(a, "target") ?? "doc", Str(a, "method"), a.ContainsKey("args") ? a["args"] : null), Obj(a, "set"), Str(a, "save"), Str(a, "as"));
                     case "sw_feature": return Reflect.Feature(Str(a, "type"), Str(a, "modify"), Arr(a, "select"), Obj(a, "set"), Arr(a, "calls"), Str(a, "name"));
                     case "sw_sketch": return Model.Sketch(a);
@@ -244,8 +299,40 @@ namespace Jeannot
             catch (Exception e)
             {
                 var ie = e is TargetInvocationException && e.InnerException != null ? e.InnerException : e;
-                return Result.Fail(ie.GetType().Name + ": " + ie.Message);
+                var hint = Hint(name, ie);
+                return Result.Fail(ie.GetType().Name + ": " + ie.Message + (hint == null ? "" : "\nnext: " + hint));
             }
+        }
+
+        /// A recovery step for an exception: which tool or action to use next.
+        static string Hint(string tool, Exception e)
+        {
+            var m = e.Message ?? "";
+            if (m.StartsWith("No active document")) return "open or activate one with sw_file (open|activate|new); sw_status lists the open documents.";
+            if (e is InvalidCastException) return "a parameter has the wrong type (arrays as [..], objects as {..}, numbers without quotes): compare with " + tool + "'s schema.";
+            if (e is FormatException) return "a value is badly written: numbers with '.', lengths as '20mm', angles as '30deg'.";
+            if (e is NullReferenceException) return "something the call needs was not found (selection, feature, view, sketch): check with sw_tree, sw_selection or sw_drawing list, then retry.";
+            if (e is System.Runtime.InteropServices.COMException) return "SOLIDWORKS refused the call: check the selection and the arguments (sw_api_reflect gives the signature), then sw_check.";
+            if (e is ArgumentException || e is InvalidOperationException) return null;   // our own messages already say what to do
+            return "see sw_check for the state of the model before retrying.";
+        }
+
+        /// The document the tools acted on at the end of the previous call. If another one is active when the next call
+        /// starts, nothing the agent did switched it (a tool that opens or creates a document updates lastDoc as it ends):
+        /// the user or SOLIDWORKS did, and the call is about to act on a document the agent may not expect.
+        static string lastDoc;
+        static string DocTitle()
+        {
+            if (!Conn.Running) return null;
+            try { var d = Conn.DocOrNull; return d == null ? null : d.GetTitle(); } catch { return null; }
+        }
+        static string DocChange(string name)
+        {
+            if (NoSw.Contains(name) || name == "sw_file" || name == "sw_status") return null;
+            var now = DocTitle();
+            if (lastDoc == null || now == null || lastDoc == now) return null;
+            return "WARNING the active document changed from '" + lastDoc + "' to '" + now + "' between calls (not by a tool): this call acted on '" + now
+                + "'. If that was not intended, sw_file activate '" + lastDoc + "' and check what was changed.";
         }
     }
 

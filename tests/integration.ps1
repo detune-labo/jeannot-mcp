@@ -177,6 +177,29 @@ Tool "sw_sketch" '{"entities":[{"id":"o","circle":[0,0,30]},{"id":"i","circle":[
 Tool "sw_call" '{"target":"doc/FeatureManager","method":"FeatureExtrusion3","select":[{"name":"Disc"}],"args":{"Sd":true,"T1":"swEndCondBlind","D1":"10mm","Merge":true,"UseFeatScope":true,"UseAutoSelect":true}}' | Out-Null
 $o = Tool "sw_file" '{"action":"save","path":"disc.SLDPRT"}'
 Check "saved in the temporary workspace" ($o -match [regex]::Escape($ws)) $o
+# paths that try to leave the workspace are refused, however they are written
+foreach ($bad in @('..\\..\\escape.step', 'sub\\..\\..\\escape.step', '\\\\localhost\\c$\\escape.step', 'C:\\Windows\\Temp\\escape.step')) {
+    $o = Tool "sw_file" ('{"action":"save","copy":true,"path":"' + $bad + '"}')
+    Check "a path outside the workspace is refused: $bad" ($LASTEXITCODE -ne 0 -and $o -match "Refused") $o
+}
+# material: SetMaterialPropertyName2 ignores, without error, a name not in the UI language; sw_call checks it
+$o = Tool "sw_call" '{"method":"SetMaterialPropertyName2","args":{"ConfigName":"","Database":"SOLIDWORKS Materials","Name":"AISI 1020 Steel, Cold Rolled"}}'
+Check "material by its English name: applied and read back" ($LASTEXITCODE -eq 0 -and $o -match "^material: AISI 1020") $o
+$o = Tool "sw_call" '{"method":"SetMaterialPropertyName2","args":{"ConfigName":"","Database":"SOLIDWORKS Materials","Name":"Acero SAE 1020 inventado"}}'
+Check "material not in the databases: fails with the closest names" ($LASTEXITCODE -ne 0 -and $o -match "Closest: .*1020") $o
+# the active document changed between calls by something other than a tool (here another Jeannot process): tools that
+# modify refuse, tools that read go on with a warning
+$newJson = '{"action":"new","kind":"part","units":"mm"}'
+& $exe --tool sw_file ($newJson -replace '"', '\"') 2>&1 | Out-Null
+$o = Tool "sw_tree" '{}'
+Check "active document changed: a read-only tool warns" ($LASTEXITCODE -eq 0 -and $o -match "WARNING the active document changed") $o
+$o = Tool "sw_sketch" '{"entities":[{"id":"c","circle":[0,0,5]}],"name":"Stray"}'
+Check "active document changed: a tool that modifies refuses" ($LASTEXITCODE -ne 0 -and $o -match "^Not run: the active document changed") $o
+Tool "sw_file" '{"action":"close","discard":true}' | Out-Null
+$o = Tool "sw_tree" '{}'
+Check "after sw_file the tools go on without a warning" ($LASTEXITCODE -eq 0 -and $o -notmatch "WARNING the active document") $o
+$o = Tool "sw_call" '{"method":"NoSuchMethodHere"}'
+Check "an error says what to do next" ($LASTEXITCODE -ne 0 -and $o -match "sw_api_reflect") $o
 $o = Tool "sw_file" '{"action":"info","path":"disc.SLDPRT"}'
 Check "sw_file info: the file's version against the installed SOLIDWORKS, without opening it" ($o -match "file format \d+ \(SOLIDWORKS ~\d{4}\)" -and $o -match "opens normally") $o
 # a project's own configuration (JEANNOT_CONFIG in its MCP registration): its workspace and its read-only folders
