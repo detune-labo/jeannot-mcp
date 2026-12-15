@@ -635,7 +635,7 @@ namespace Jeannot
                 }
                 else
                 {
-                    v.ImportAnnotations(false, Bool(a, "threads", true), true, false, true);   // true: the DimXpert annotation views (false brings none)
+                    v.ImportAnnotations(false, Bool(a, "threads", true), true, Bool(a, "hidden_features", false), true);   // 3rd true: the DimXpert annotation views (false brings none)
                     got = true;   // no answer: whether any came is counted on the sheet
                 }
                 doc.ClearSelection2(true);
@@ -665,6 +665,35 @@ namespace Jeannot
                 Redraw(doc);   // after the rebuild: a rebuild after the redraw left the view undrawn again (nothing inserted)
                 empty = empty.Where(v => !import(v)).ToList();
                 if (dbgImport != null) dbgImport.Append("import retry " + (retry + 1) + ": still empty " + string.Join(", ", empty.Select(v => v.Name)) + "\n");
+            }
+            // A view can get nothing while the sheet as a whole got some: the end view of a flange, right after its section
+            // was made, took none of its annotation view's until a second import (verified 15/12; an agent worked round it by
+            // turning the view 90° and back). Each view looking along an annotation view whose annotations are not on the
+            // sheet is imported once more, after a full rebuild and redraw.
+            if (source != "model")
+            {
+                Redraw(doc);
+                var onSheetNames = new HashSet<string>(Views(dwg).SelectMany(v => ((object[])v.GetAnnotations() ?? new object[0]).Cast<Annotation>())
+                    .Where(x => x.IsDimXpert() && !x.IsDangling()).Select(x => x.GetName()));
+                var late = views.Where(v =>
+                {
+                    var m = v.ReferencedDocument as ModelDoc2;
+                    if (m == null) return false;
+                    return ((object[])m.Extension.AnnotationViews ?? new object[0]).Cast<AnnotationView>().Any(av =>
+                    {
+                        var q = (double[])av.GetViewRotation();
+                        return Direction(v) == Axis(q[2], q[5], q[8]) && ((object[])av.Annotations ?? new object[0]).OfType<Annotation>()
+                            .Any(x => x.IsDimXpert() && !onSheetNames.Contains(x.GetName()));
+                    });
+                }).ToList();
+                if (late.Count > 0)
+                {
+                    System.Threading.Thread.Sleep(1000);
+                    doc.ForceRebuild3(false);
+                    Redraw(doc);
+                    foreach (var v in late) import(v);
+                    if (dbgImport != null) dbgImport.Append("import again (annotations of their direction missing): " + string.Join(", ", late.Select(v => v.Name)) + "\n");
+                }
             }
             // the imported annotations only show up after the views are drawn again (counted right away: 0)
             Redraw(doc);
@@ -716,7 +745,7 @@ namespace Jeannot
                 // DimXpert annotations come only into a view looking along their annotation view: say how many stay out
                 var models = views.Select(v => v.ReferencedDocument as ModelDoc2).Where(m => m != null).Distinct().ToList();
                 int inModel = models.Sum(m => ((object[])m.Extension.GetAnnotations() ?? new object[0]).Cast<Annotation>().Count(x => x.IsDimXpert()));
-                int inDrawing = Views(dwg).Sum(v => ((object[])v.GetAnnotations() ?? new object[0]).Cast<Annotation>().Count(x => x.IsDimXpert()));
+                int inDrawing = Views(dwg).Sum(v => ((object[])v.GetAnnotations() ?? new object[0]).Cast<Annotation>().Count(x => x.IsDimXpert() && !x.IsDangling()));   // a dangling one is not shown
                 sb.Append("DimXpert: " + inDrawing + " of " + inModel + " model annotations are on this sheet");
                 sb.Append("\n");
                 if (inDrawing < inModel)
@@ -725,7 +754,7 @@ namespace Jeannot
                     // keeps its name in the model (TXD1, a detail item), which tells the ones on the sheet (a section looking the
                     // opposite way of its annotation view still took them: by direction alone they were listed as missing)
                     var namesOnSheet = new HashSet<string>(Views(dwg).SelectMany(v => ((object[])v.GetAnnotations() ?? new object[0]).Cast<Annotation>())
-                        .Where(x => x.IsDimXpert()).Select(x => x.GetName()));
+                        .Where(x => x.IsDimXpert() && !x.IsDangling()).Select(x => x.GetName()));
                     foreach (var m in models)
                     {
                         int k = 0;
@@ -752,6 +781,12 @@ namespace Jeannot
                             if (those.Count > 0)
                             {
                                 foreach (var an in those) sb.Append("    not on the sheet: " + DimXpert.AnnoId(an, mu) + "\n");
+                                if (onSheet(av) && !Bool(a, "hidden_features", false))
+                                    // verified 15/12 (flange, a hub split by a thread undercut): SOLIDWORKS classes some features in
+                                    // plain view as hidden and leaves their annotations out; IncludeHiddenFeatureItems brings them
+                                    sb.Append("    a view on this sheet looks this way, so SOLIDWORKS may have classed them as hidden features (it does so with\n"
+                                        + "    faces in plain view, e.g. a hub split by a groove): import again with hidden_features:true, then check with\n"
+                                        + "    sw_view and delete (edit do=delete) the ones on geometry the view really does not show\n");
                                 if (usedStd != null && those.Count > 0)
                                 {
                                     sb.Append("    or move them in the part to a view this sheet uses: sw_dimxpert action=views move=["

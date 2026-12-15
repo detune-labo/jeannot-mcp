@@ -245,6 +245,10 @@ its outline; model points are mm in the model's coordinates (mapped through the 
      deleted; values not found are named); `basic:true` makes the added ones basic (theoretically exact, boxed).
    - A diameter dimension on a cosmetic thread shows the thread's callout (`M42x1,5-6g`) instead of Ø42 ± tolerance
      (`threads:false` to keep the value and leave the threads unimported).
+   - **Annotations missing although a view looks the right way:** SOLIDWORKS leaves out what it classes as hidden
+     features, and it does so with some faces in plain view (verified: the runout frames of a hub split by a thread
+     undercut). `hidden_features:true` imports them too: then check with `sw_view` and delete (`edit do=delete`) the ones
+     on geometry the view really does not show. Never draw the missing frame instead.
 5. `axis view=2 edges=[[0,25,10],[0,25,-10]]`: a centre line between two drawn edges (e.g. the sides of a bore in a section).
 6. **A part's datums and frames come from its DimXpert, imported** (`annotations`): the ones the API cannot make (a datum's
    leader "Dimension", frames the scheme does not make) are made by the user in the part (`sw_progress teach=`), never drawn

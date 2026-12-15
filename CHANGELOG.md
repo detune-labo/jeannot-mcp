@@ -15,6 +15,11 @@
   English or the localized name, read it back, and fail with the closest names when it does not exist.
 - `sw_dimxpert defaults mmc=false position_mmc=false`: no Ⓜ added by the scheme to frames of features of size, their datum
   references and positions (it added them unasked).
+- `sw_drawing annotations hidden_features:true`: SOLIDWORKS leaves out the annotations of features it classes as hidden,
+  and it does so with faces in plain view (the runout frames of a hub split by a thread undercut never reached the
+  section; an agent then drew one by hand). The report suggests it when a view on the sheet looks the right way and
+  annotations are still missing. Each view whose annotation view still has annotations off the sheet is imported once
+  more after a rebuild. The "N of M on this sheet" count no longer counts dangling annotations.
 - Tests: paths leaving the workspace (`..`, UNC, another drive) are refused; material by English name and unknown name;
   the active-document guard; error hints.
 - **A project's own configuration:** `JEANNOT_CONFIG` (set in the `env` of the project's MCP registration) names its
