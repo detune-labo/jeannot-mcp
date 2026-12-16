@@ -3,6 +3,9 @@ Keywords / ES: modelado, intención de diseño, elegir operaciones, extruir, rev
 Domain map for parts. Details of any command: `sw_docs_search scope=ui`, workflows: `scope=tutorial` (lessons, multibody, equations, configurations, surfaces).
 
 ## Design intent first
+- Units come from the template: `sw_file new` and `sw_status` say the unit system. IRAM/ISO work is MMGS (mm, g, s);
+  if the template is another system, ask whether it is intended (the user may work in inches on purpose) and never
+  change it silently; `sw_file new units=mm` creates the part in mm.
 - Design intent is how the model must react when a dimension changes. Decide it before sketching: which dimensions are functional,
   what is symmetric, what must stay aligned [S1][S2].
 - Put the origin where the part is located or measured from (symmetry center, mounting face, axis). Use the three base planes as
@@ -21,7 +24,7 @@ Domain map for parts. Details of any command: `sw_docs_search scope=ui`, workflo
 | Shape | Base feature | Notes |
 |---|---|---|
 | Prismatic, machined from a block | extrude the profile that shows most of the shape | pockets and slots as cuts, holes with Hole Wizard |
-| Turned (shafts, flanges, hubs) | revolve a half profile drawn on one side of a centerline | diameters dimensioned as Ø (dimension through the centerline); grooves and undercuts may go in the profile or as revolve cuts; cross holes and flats as cuts |
+| Turned (shafts, flanges, hubs) | revolve a half profile drawn on one side of a centerline (preferred) | the profile reads like the drawing and shows the design; diameters dimensioned as Ø (dimension through the centerline); grooves and undercuts may go in the profile or as revolve cuts; cross holes and flats as cuts. Stacked extrusions are not wrong, only less clear |
 | Constant-section long part (profiles, frames) | extrude, or weldments (guide/weldments) | |
 | Bent plate | sheet metal (guide/sheet-metal), never a solid that only looks bent | the flat pattern must unfold |
 | Thin-walled housing, cast or molded | solid + shell, with draft | draft before shell, fillets last |
@@ -57,6 +60,9 @@ Domain map for parts. Details of any command: `sw_docs_search scope=ui`, workflo
 - Keep sketches simple: several simple features rebuild and edit better than one complex sketch.
 - Holes: Hole Wizard (standard sizes, carries the thread and callout to the drawing) instead of plain extruded circles
   (API: recipe/hole-wizard; a plain hole through all needs the definition path, not HoleWizard5).
+- **Every hole located** by named dimensions from the datums or functional faces (or by a pattern whose seed and
+  spacing are dimensioned), as the drawing will locate it; a row of holes copied without its position is the usual
+  miss. On the drawing every hole needs its size callout and its position (guide/drafting-dimensioning).
 - Patterns and mirrors of **features** before copying geometry by hand; pattern the seed feature, not its faces.
 - References: reference base planes or stable features, not faces/edges created by fillets or later features.
 - Multibody parts are for tools (weldments, sheet-metal groups, mold design, local operations), not a replacement for assemblies.
@@ -71,11 +77,12 @@ sketch instead), zero-thickness geometry (two bodies touching on an edge or a po
 separate), a fillet larger than its face allows (reduce it, or fillet before the feature that limits it).
 
 ## Checks before releasing a part
-`sw_check` (no errors, all sketches fully defined) · `sw_measure` (mass and box plausible, material assigned; sizes of the
+`sw_check` (no errors, all sketches fully defined) · every hole located from the datums · `sw_measure` (mass and box plausible, material assigned; sizes of the
 source checked on the model) · `sw_view view=grid` and a section view for internal shapes · custom properties (description,
 material, part number) filled because drawings and BOMs read them · a short list of assumptions (guide/usage 1g).
 
 ## Sources
-- [S1] SOLIDWORKS Help, "Creating Fully Defined Sketches": https://help.solidworks.com/2021/english/SolidWorks/sldworks/t_creating_fully_defined_sketches.htm
-- [S2] SOLIDWORKS Help, "Design Intent": https://help.solidworks.com/2021/english/solidworks/acadhelp/c_Design_Intent.htm
-  and "Introducing SOLIDWORKS" (official guide): https://my.solidworks.com/solidworks/guide/SOLIDWORKS_Introduction_EN.pdf
+- [S1] Installed SOLIDWORKS help (scope=ui): "Creating Fully Defined Sketches", "Fully Defined Sketches".
+- [S2] Installed SOLIDWORKS help (scope=ui): "Design Intent", "Approach to Modeling Overview"; units: "Document Properties - Units".
+- The installed help is indexed from the user's own SOLIDWORKS (`sw_docs_search`), so it matches that version: when this
+  guide and the installed help disagree, or a command behaves oddly, the installed help wins. Checked against 2026.

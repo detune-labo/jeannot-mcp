@@ -84,7 +84,7 @@ namespace Jeannot
                 T("sw_selection", "What the user selected in SOLIDWORKS: type, SelectByID2 string, point, face/edge geometry. Kept as $sel1…", null, true),
                 T("sw_journal", "Learn a manual action: the API calls SOLIDWORKS recorded in its journal. mark=true first, user acts, then since_mark=true.", S("mark", "boolean", "Remember the current end", "since_mark", "boolean", "Only what came after the mark", "macro", "string", "Read a recorded .swb macro instead"), true),
                 T("sw_learn", "Save a verified recipe (purpose, tested code, traps, source) to the user's knowledge base, searchable later.", S("name!", "string", "kebab-case id", "title", "string", "One-line title", "body!", "string", "Markdown")),
-                T("sw_file", "new | open (STEP/IGES/… import) | info (version against the installed SOLIDWORKS and missing references, without opening) | save (native, or export by extension: .step .pdf .dxf .stl …) | close | activate.", S("action!", "string", "new|open|info|save|close|activate", "path", "string", "File path or document title (activate)", "kind", "string", "new: part|assembly|drawing", "units", "string", "new: mm|in", "read_only", "boolean", "open read-only", "copy", "boolean", "save a copy", "all", "boolean", "close all", "discard", "boolean", "close: lose unsaved changes")),
+                T("sw_file", "new | open (STEP/IGES/… import) | info (version against the installed SOLIDWORKS and missing references, without opening) | save (native, or export by extension: .step .pdf .dxf .stl …) | close | activate.", S("action!", "string", "new|open|info|save|close|activate", "path", "string", "File path or document title (activate)", "kind", "string", "new: part|assembly|drawing", "units", "string", "new: mm|in", "read_only", "boolean", "open read-only", "copy", "boolean", "save a copy", "all", "boolean", "close all", "discard", "boolean", "close: lose unsaved changes", "version", "integer", "save: part copy for an older release (2025, 2024)", "step_ap", "integer", "save .step: 203|214", "stl", "string", "save .stl: coarse|fine", "flat", "boolean", "save .dxf/.dwg: sheet-metal flat pattern")),
                 T("sw_progress", "Progress window for the user in multi-step tasks (bar, step, time left, Stop button): task+total starts it, step+text advances, done ends it. teach= asks the user to demonstrate an action by hand and waits.", S("task", "string", "Starts a new task (title)", "total", "integer", "Number of steps", "step", "integer", "Current step, 1-based", "text", "string", "What this step does, in the user's language", "eta_s", "number", "Your estimate for the whole task, seconds", "done", "boolean", "Task finished", "teach", "string", "Ask the user to do this by hand; returns the recorded API calls. With no reaction within 20 s it is left as a correction by hand", "manual", "string", "Something a person must check or do by hand (listed in the report and at done)")), };
         } 
 
@@ -141,6 +141,7 @@ namespace Jeannot
             { "sw_dimxpert", new[] { "secondary_plane", "tertiary_size", "tertiary_plane", "mmc", "position_mmc", "again", "compound" } },
             { "sw_drawing", new[] { "all", "centerlines", "comma", "edges", "flip", "format", "kind", "projection", "template", "threads", "gap", "nth", "do", "match", "by", "dims", "basic", "width", "format", "hidden", "confirm", "name", "replace", "annotations", "fasteners", "autohatch", "debug", "hidden_features" } },
             { "sw_toolbox", new[] { "config", "material" } },
+            { "sw_file", new[] { "bend_lines", "verify" } },
             { "sw_mate", new[] { "lock_rotation" } },
             { "sw_inspect", new[] { "as", "limit" } },
             { "sw_call", new[] { "as" } },
@@ -270,7 +271,17 @@ namespace Jeannot
                             var ma = Obj(a, "args");
                             var mname = ma.ContainsKey("Name") ? Str(ma, "Name") : ma.Values.Select(v => v as string).Where(v => !string.IsNullOrEmpty(v)).LastOrDefault();
                             string mcfg = ma.ContainsKey("ConfigName") ? Str(ma, "ConfigName") : "";
-                            if (mname != null) return Result.Text("material: " + Sw.Material(Conn.Doc, mname, mcfg ?? ""));
+                            if (mname != null)
+                            {
+                                string applied = Sw.Material(Conn.Doc, mname, mcfg ?? "");   // "name (database)"
+                                string db; string matName = ((PartDoc)Conn.Doc).GetMaterialPropertyName2(mcfg ?? "", out db) ?? "";
+                                var suffix = System.Text.RegularExpressions.Regex.Match(matName, @"\s*\([^)]*\)\s*$");
+                                return Result.Text("material: " + applied + (suffix.Success
+                                    ? "\nNOTE: the library name ends in '" + suffix.Value.Trim() + "', which a title block linked to the material shows as is."
+                                      + " Put the designation the drawing must show (as the user wrote it, e.g. '" + matName.Substring(0, suffix.Index).Trim()
+                                      + "') in the part's custom property Material as text (recipe/iram-title-block)."
+                                    : ""));
+                            }
                         }
                         return Reflect.Call(Str(a, "target") ?? "doc", Str(a, "method"), Obj(a, "args") ?? Reflect.Positional(Str(a, "target") ?? "doc", Str(a, "method"), a.ContainsKey("args") ? a["args"] : null), Obj(a, "set"), Str(a, "save"), Str(a, "as"));
                     case "sw_feature": return Reflect.Feature(Str(a, "type"), Str(a, "modify"), Arr(a, "select"), Obj(a, "set"), Arr(a, "calls"), Str(a, "name"));
@@ -291,7 +302,8 @@ namespace Jeannot
                     case "sw_selection": return Model.Selection();
                     case "sw_journal": return Model.Journal(Int(a, "lines"), Bool(a, "mark"), Bool(a, "since_mark"), Bool(a, "raw"), Str(a, "macro"));
                     case "sw_learn": return Model.Learn(Str(a, "name"), Str(a, "title"), Str(a, "body"), Str(a, "tags"));
-                    case "sw_file": return Model.File_(Str(a, "action"), Str(a, "path"), Bool(a, "read_only"), Bool(a, "copy"), Bool(a, "all"), Str(a, "kind"), Str(a, "units"), Bool(a, "discard"));
+                    case "sw_file": return Model.File_(Str(a, "action"), Str(a, "path"), Bool(a, "read_only"), Bool(a, "copy"), Bool(a, "all"), Str(a, "kind"), Str(a, "units"), Bool(a, "discard"),
+                        new Model.SaveOpts { Version = Int(a, "version"), StepAp = Int(a, "step_ap"), Stl = Str(a, "stl"), Flat = Bool(a, "flat"), BendLines = Bool(a, "bend_lines", true), Verify = Bool(a, "verify", true) });
                     case "sw_progress": return Progress.Update(Str(a, "task"), IntN(a, "total"), IntN(a, "step"), Str(a, "text"), Num(a, "eta_s"), Bool(a, "done"), Str(a, "teach"), Int(a, "teach_wait_s"), Int(a, "teach_start_s"), Str(a, "manual"));
                     default: return Result.Fail("Unknown tool: " + name);
                 }

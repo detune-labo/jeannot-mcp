@@ -1,6 +1,29 @@
 # Changelog
 
 ## 0.4.0 — unreleased
+- Guide `assemblies`: checks for every bolted joint (clearance hole per ISO 273, bolt length against the grip, thread
+  engagement, washers, how to measure them, fastener interferences) and names and numbers (file name as part number,
+  custom properties, mate names, folders, configurations).
+- `sw_mate insert`: the first component (the fixed base) goes origin on origin with its planes aligned, as the UI does;
+  before, it was fixed with its bounding-box centre on the assembly origin (off by half the part for a part whose
+  origin is at a corner).
+- `sw_file save`, exports:
+  - `version=2025|2024`: a copy of a part for an older SOLIDWORKS, version read back from the file; a release it cannot
+    write (SOLIDWORKS answers ok with a current file) is refused and the file deleted; the open file is never overwritten;
+  - `step_ap=203|214` (AP242 refused with the reason: MBD add-in), `stl=coarse|fine`; system options restored after;
+    the answer says the options used (STEP AP, STL format, units, quality; warns when STL units are not mm);
+  - `flat=true`: DXF/DWG of a sheet-metal flat pattern (`bend_lines=false` for the cutting file), with entity count
+    and extents; a part saved as .dxf says to use the flat pattern or a drawing;
+  - checks: neutral 3D of a part reopened and compared (solids, volume); PDF pages counted against sheets.
+- Guide `file-exchange`: the above, checks after exporting, metadata in exported files.
+- Setting a material whose library name carries a suffix ("6061-T6 (SS)") warns that a title block linked to it shows
+  the suffix, and says to write the designation in the part's `Material` property. Guide `materials`: IRAM steel
+  designations (same numbers as SAE), library suffixes, the material's condition (treatment, hardness) and what the
+  final report must say about it; guide/usage 1g asks for the material in every report.
+- `sw_file new` reports the new document's unit system and, when the template is not MMGS and no `units` was given,
+  asks to confirm it with the user instead of going on (or changing it) silently.
+- Guide `modeling`: units from the template, every hole located from the datums, revolve preferred for turned parts
+  (stacked extrusions not wrong), sources point to the installed help, which wins over the guide.
 - **New recipe `hole-wizard`:** a plain hole through all (clearance, drilled) is made with `CreateDefinition` +
   `InitializeHole` + `CreateFeature`, because `HoleWizard5` returns null for that case; blind, counterbore, extra locations
   and dimensioning the location sketch are covered too. Linked from guide/modeling and guide/index.

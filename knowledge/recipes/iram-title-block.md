@@ -31,6 +31,9 @@ cpm.Add3("DrawnBy", (int)swCustomInfoType_e.swCustomInfoText, "<author>", (int)s
 Material and weight come from the **part**: set the material on the part (recipe/material-properties) and, if the part
 has no `Material` property, add it there linked to the material: value `"SW-Material@<part file>"` with the quotes
 (`Get6` then resolves it to the material name, e.g. `"SW-Material@Brida.SLDPRT"` → `AISI 1020`).
+The linked value is the **library name**: when it carries a suffix ("6061-T6 (SS)") or differs from the designation the
+user wrote ("Acero SAE 1020" against the library's "AISI 1020"), write the designation as plain text in the part's
+`Material` property instead of the link.
 `doc.ForceRebuild3(false)` and check with `sw_view region=[...]` on the title block.
 
 ## Traps

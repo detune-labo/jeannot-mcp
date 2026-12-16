@@ -88,9 +88,17 @@ namespace Jeannot
             var c = asm.AddComponent5(path, (int)swAddComponentConfigOptions_e.swAddComponentConfigOptions_CurrentSelectedConfig,
                                       "", cfg != "", cfg, at[0], at[1], at[2]);
             if (c == null) return Result.Fail("AddComponent5 returned null for " + path);
+            string placed = null;
+            if (first && !a.ContainsKey("at"))
+            {   // AddComponent5 centres the bounding box on the point: the base part goes origin on origin, planes aligned (as the UI does)
+                var mu = (MathUtility)Conn.App.GetMathUtility();
+                c.Transform2 = (MathTransform)mu.CreateTransform(new double[] { 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0 });
+                var t = (double[])c.Transform2.ArrayData;
+                placed = Math.Abs(t[9]) + Math.Abs(t[10]) + Math.Abs(t[11]) < 1e-9 ? "its origin and planes on the assembly's" : "WARNING its origin could not be put on the assembly origin";
+            }
             doc.EditRebuild3();
             return Result.Text("inserted " + c.Name2 + (cfg != "" ? " (config " + c.ReferencedConfiguration + ")" : "") + ": " + Ground(doc, asm, c, first) +
-                "\nits bounding-box centre is at " + string.Join(",", at.Select(v => N(v / um))) + " (document units)");
+                (placed != null ? "\n" + placed : "\nits bounding-box centre is at " + string.Join(",", at.Select(v => N(v / um))) + " (document units)"));
         }
 
         /// The first component of an assembly is the base and stays fixed; every other one floats, to be placed with mates.

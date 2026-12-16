@@ -182,11 +182,28 @@ foreach ($bad in @('..\\..\\escape.step', 'sub\\..\\..\\escape.step', '\\\\local
     $o = Tool "sw_file" ('{"action":"save","copy":true,"path":"' + $bad + '"}')
     Check "a path outside the workspace is refused: $bad" ($LASTEXITCODE -ne 0 -and $o -match "Refused") $o
 }
+# exports: options used, checked after writing
+$o = Tool "sw_file" '{"action":"save","path":"disc.step","step_ap":214}'
+Check "STEP export: AP214 used and the file reopened with the same volume" ($LASTEXITCODE -eq 0 -and $o -match "STEP AP214" -and $o -match "verified: 1 solid") $o
+$o = Tool "sw_file" '{"action":"save","path":"disc242.step","step_ap":242}'
+Check "STEP AP242 refused with the reason (MBD add-in)" ($LASTEXITCODE -ne 0 -and $o -match "MBD") $o
+$o = Tool "sw_file" '{"action":"save","path":"disc.dxf"}'
+Check "a part to DXF: says flat pattern or drawing" ($LASTEXITCODE -ne 0 -and $o -match "flat pattern") $o
+$o = Tool "sw_file" '{"action":"save","path":"disc_2025.SLDPRT","version":2025}'
+Check "part saved as a copy for 2025, version read back" ($LASTEXITCODE -eq 0 -and $o -match "version read back: 18000" -and (Test-Path (Join-Path $ws "disc_2025.SLDPRT"))) $o
+$o = Tool "sw_file" '{"action":"save","path":"disc_2023.SLDPRT","version":2023}'
+Check "a release it cannot write: refused, no file left" ($LASTEXITCODE -ne 0 -and -not (Test-Path (Join-Path $ws "disc_2023.SLDPRT"))) $o
+$o = Tool "sw_file" '{"action":"save","path":"disc.SLDPRT","version":2024}'
+Check "an older release never overwrites the open file" ($LASTEXITCODE -ne 0 -and $o -match "another name") $o
 # material: SetMaterialPropertyName2 ignores, without error, a name not in the UI language; sw_call checks it
 $o = Tool "sw_call" '{"method":"SetMaterialPropertyName2","args":{"ConfigName":"","Database":"SOLIDWORKS Materials","Name":"AISI 1020 Steel, Cold Rolled"}}'
 Check "material by its English name: applied and read back" ($LASTEXITCODE -eq 0 -and $o -match "^material: AISI 1020") $o
 $o = Tool "sw_call" '{"method":"SetMaterialPropertyName2","args":{"ConfigName":"","Database":"SOLIDWORKS Materials","Name":"Acero SAE 1020 inventado"}}'
 Check "material not in the databases: fails with the closest names" ($LASTEXITCODE -ne 0 -and $o -match "Closest: .*1020") $o
+$o = Tool "sw_call" '{"method":"SetMaterialPropertyName2","args":{"ConfigName":"","Database":"SOLIDWORKS Materials","Name":"6061-T6 (SS)"}}'
+Check "material with a library suffix: warns to write the designation in the Material property" ($LASTEXITCODE -eq 0 -and $o -match "ends in '\(SS\)'" -and $o -match "custom property Material") $o
+$o = Tool "sw_call" '{"method":"SetMaterialPropertyName2","args":{"ConfigName":"","Database":"SOLIDWORKS Materials","Name":"AISI 1020"}}'
+Check "material without a suffix: no warning" ($LASTEXITCODE -eq 0 -and -not ($o -match "NOTE:")) $o
 # the active document changed between calls by something other than a tool (here another Jeannot process): tools that
 # modify refuse, tools that read go on with a warning
 $newJson = '{"action":"new","kind":"part","units":"mm"}'
@@ -438,6 +455,7 @@ Check "the only sheet is not deleted" ($LASTEXITCODE -ne 0 -and $o -match "only 
 $o = Tool "sw_file" '{"action":"save","path":"disc.SLDDRW"}'
 $o2 = Tool "sw_file" '{"action":"save","path":"disc.pdf"}'
 Check "drawing and PDF saved in the workspace" ((Test-Path (Join-Path $ws "disc.SLDDRW")) -and (Test-Path (Join-Path $ws "disc.pdf"))) ($o + "`n" + $o2)
+Check "PDF checked: one page per sheet" ($o2 -match "verified: the PDF has \d+ page") $o2
 $o = Tool "sw_file" '{"action":"info","path":"disc.SLDDRW"}'
 Check "sw_file info on a drawing: its references, all found" ($o -match "references: 1, all found") $o
 $o = Tool "sw_check" '{}'

@@ -22,20 +22,37 @@ Write it as the standard the drawing uses and keep the same text in the part's m
 | Plastics | POM (acetal), PA6, PEEK, ABS, PLA | | bushings, gears, housings, 3D printing |
 Equivalences are approximate (composition and properties differ by standard): use them to find a library material, not
 to replace the one asked for.
+IRAM designates carbon and alloy steels with the same numbers as SAE (IRAM 1020 = SAE 1020, IRAM 1045 = SAE 1045). Use the
+system the user or the drawing uses; in Argentina SAE is the usual one.
 
 ## In SOLIDWORKS
 - Library `SOLIDWORKS Materials`: AISI 1020, AISI 1045, AISI 4140, AISI 304 and 316, 6061-T6, grey cast iron, many
   plastics. SAE and AISI carbon steels with the same number are the same grade: "Acero SAE 1020" may use the library's
   "AISI 1020" for its properties, with the drawing text as the user wrote it (custom property or a custom material).
+- Library names may carry a suffix ("6061-T6 (SS)", "1060-O (SS)"), and a title block linked to the material
+  (`SW-Material@…`) shows it as is. Put the designation the drawing must show in the part's custom property `Material`
+  as text, without the suffix and as the user wrote it (recipe/iram-title-block); `sw_call SetMaterialPropertyName2`
+  warns when the name has one.
 - A material missing from the library: a custom material in a user library with its density and, for simulation, its
   elastic properties from a datasheet; cite the source.
 - Assign with `Sw.Material` or `sw_call SetMaterialPropertyName2`: English or localized name, checked after applying. The raw
   API ignores any name not in the UI language without an error (recipe/material-properties).
 
+## Condition (state, treatment) and the final report
+- A designation alone (SAE 1045) is not the whole material: the condition changes its properties (annealed, normalized,
+  quenched and tempered, cold drawn, hardness HRC, temper T6 for aluminium). Take it from the drawing or the user; the
+  treatment goes on the drawing as a note (guide/drafting-threads-finishes-welds).
+- Library materials have the properties of one condition (the name says which: "AISI 1045 cold drawn"), or of the
+  untreated grade. It is enough for mass; for simulation the treated condition may need a custom material.
+- **In the final report** of every task, list the material: the designation used, the library material assigned and
+  its condition, the treatment or hardness asked for (or "none given"), and whether the library material represents
+  it. Missing or assumed data goes in the assumptions (guide/usage 1g).
+
 ## Checks
 - Mass plausible (`sw_measure`): density ≈ 7850 kg/m³ steel, 8000 stainless, 2700 aluminium, 7200 cast iron, 8500 brass,
   1100–1450 plastics. A mass ten times off means wrong units or no material.
-- The title block and the BOM show the material (they read the part's properties): check them on the drawing.
+- The title block and the BOM show the material (they read the part's properties): check them on the drawing, with no
+  library suffix such as "(SS)".
 
 ## Sources
 - SOLIDWORKS material library (installed help: "Materials"); common steel designations SAE J403 / AISI and EN 10083 / EN 10088:

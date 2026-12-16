@@ -299,6 +299,8 @@ its outline; model points are mm in the model's coordinates (mapped through the 
   the answer and in any written report, even when there are few. A shortcut is anything done differently from the proper way
   because the proper way did not work at first (a Fixed relation, a script instead of a tool, a drawn annotation instead of an
   imported one): say what and why, so the user can review it.
+- **Report the material** of every part: designation, library material assigned, condition or treatment asked for
+  (or "none given") and whether the library material represents it (guide/materials).
 - **Verify before saying "it does not exist" or "it is not installed".** Check every way: `sw_addin`, the registry (including
   `HKLM\SOFTWARE\SolidWorks\Applications`), the installation folder, the help (`sw_docs_search scope=ui`), and if still unsure,
   ask the user for a screenshot (Tools > Add-Ins = Herramientas > Complementos).

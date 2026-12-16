@@ -1164,7 +1164,7 @@ namespace Jeannot
         }
 
         // ------------------------------------------------------------------ sw_file
-        public static Result File_(string action, string path, bool readOnly, bool copy, bool all, string kind, string units, bool discard = false)
+        public static Result File_(string action, string path, bool readOnly, bool copy, bool all, string kind, string units, bool discard = false, SaveOpts so = null)
         {
             var app = Conn.App;
             switch ((action ?? "").ToLowerInvariant())
@@ -1172,11 +1172,19 @@ namespace Jeannot
                 case "new":
                     var d = Sw.New(app, kind ?? "part", units);
                     if (d != null) Conn.SetCurrent(d);
-                    return d == null ? Result.Fail("NewDocument failed (check the default template in Tools > Options > Default Templates).")
-                                     : Result.Text("new " + (kind ?? "part") + ": " + d.GetTitle() + (units != null ? " (" + units + ")" : ""));
+                    if (d == null) return Result.Fail("NewDocument failed (check the default template in Tools > Options > Default Templates).");
+                    {
+                        int us = d.Extension.GetUserPreferenceInteger((int)swUserPreferenceIntegerValue_e.swUnitSystem, 0);
+                        string un = us == (int)swUnitSystem_e.swUnitSystem_MMGS ? "MMGS" : us == (int)swUnitSystem_e.swUnitSystem_IPS ? "IPS"
+                                  : us == (int)swUnitSystem_e.swUnitSystem_MKS ? "MKS" : us == (int)swUnitSystem_e.swUnitSystem_CGS ? "CGS" : "custom";
+                        string note = units == null && un != "MMGS"
+                            ? "\nNOTE: the template is " + un + ", not MMGS (mm). Confirm with the user that this is intended, or create it again with units=mm; do not change it silently."
+                            : "";
+                        return Result.Text("new " + (kind ?? "part") + ": " + d.GetTitle() + " (units " + un + ")" + note);
+                    }
                 case "open": return Open(app, Config.Resolve(path), readOnly);
                 case "info": return Info(app, Config.Resolve(path));
-                case "save": return Save(path, copy);
+                case "save": return Save(path, copy, so);
                 case "close":
                     {
                         // a document loaded only as an assembly's reference (no window) or read-only is flagged modified by a
@@ -1325,10 +1333,25 @@ namespace Jeannot
             return Result.Text(sb.ToString().TrimEnd());
         }
 
-        /// Native extensions save the document; anything else (.step .pdf .dxf .stl .igs .x_t .3mf .jpg…) exports a copy.
-        internal static Result Save(string path, bool copy)
+        /// Options of sw_file save. System options changed for one export are restored after it.
+        public class SaveOpts
         {
+            public int Version;          // native save as a previous release: year (2025) or major code (18000)
+            public int StepAp;           // 203 | 214 (0 = the current system option)
+            public string Stl;           // coarse | fine (null = current)
+            public bool Flat;            // .dxf/.dwg of a sheet-metal part: the flat pattern
+            public bool BendLines = true;
+            public bool Verify = true;   // neutral 3D: reopen and compare the volume; PDF: count pages
+        }
+
+        static readonly string[] Neutral3D = { ".step", ".stp", ".igs", ".iges", ".x_t", ".x_b", ".sat" };
+
+        /// Native extensions save the document; anything else (.step .pdf .dxf .stl .igs .x_t .3mf .jpg…) exports a copy.
+        internal static Result Save(string path, bool copy, SaveOpts so = null)
+        {
+            so = so ?? new SaveOpts();
             var doc = Conn.Doc;
+            if (so.Version != 0) return SavePrevious(doc, path, so.Version);
             if (string.IsNullOrEmpty(path))
             {
                 var cur = doc.GetPathName();
@@ -1353,13 +1376,171 @@ namespace Jeannot
                 // SetSheets answers false with a null list even though it works: give the names.
                 if (pdf != null) { pdf.SetSheets((int)swExportDataSheetsToExport_e.swExportData_ExportAllSheets, ((DrawingDoc)doc).GetSheetNames()); export = pdf; allSheets = true; }
             }
-            bool ok = doc.Extension.SaveAs(path, (int)swSaveAsVersion_e.swSaveAsCurrentVersion, op, export, ref e, ref w);
+            var app = Conn.App;
+            var part = doc as PartDoc;
+            bool dxf = ext == ".dxf" || ext == ".dwg";
+            if (so.Flat && !(dxf && part != null))
+                return Result.Fail("flat:true exports the flat pattern of a sheet-metal part to .dxf/.dwg.");
+            if (so.Flat)
+            {   // ExportToDWG2 unfolds by itself (the Flat-Pattern may stay suppressed). Bit 1 geometry, bit 3 bend lines.
+                string model = doc.GetPathName();
+                if (string.IsNullOrEmpty(model)) return Result.Fail("Save the part first (flat pattern export needs its file name).");
+                int smo = 1 + (so.BendLines ? 4 : 0);
+                if (!part.ExportToDWG2(path, model, (int)swExportToDWG_e.swExportToDWG_ExportSheetMetal, true, new double[12], false, false, smo, null))
+                    return Result.Fail("flat pattern export failed: is it a sheet-metal part (sw_check unfold=true)? " + path);
+                return Result.Text("exported flat pattern " + path + (so.BendLines ? " (outline + bend lines, all on layer 0; bend lines: flat:true bend_lines:false to leave them out)" : " (outline only)") + DxfInfo(path));
+            }
+
+            // per-export system options, restored afterwards
+            var restore = new List<Action>();
+            var used = new List<string>();
+            if (ext == ".step" || ext == ".stp")
+            {
+                if (so.StepAp == 242)
+                    return Result.Fail("STEP AP242 is not written by Save As here (swStepAP 242 is accepted but gives an AP203 file): it needs the SOLIDWORKS MBD add-in, Publish STEP 242 File (MBD toolbar). Use step_ap 203 or 214.");
+                if (so.StepAp != 0 && so.StepAp != 203 && so.StepAp != 214) return Result.Fail("step_ap: 203 or 214.");
+                int ap0 = app.GetUserPreferenceIntegerValue((int)swUserPreferenceIntegerValue_e.swStepAP);
+                if (so.StepAp != 0 && so.StepAp != ap0)
+                {
+                    app.SetUserPreferenceIntegerValue((int)swUserPreferenceIntegerValue_e.swStepAP, so.StepAp);
+                    restore.Add(() => app.SetUserPreferenceIntegerValue((int)swUserPreferenceIntegerValue_e.swStepAP, ap0));
+                }
+                used.Add("STEP AP" + (so.StepAp != 0 ? so.StepAp : ap0));
+            }
+            if (ext == ".stl")
+            {
+                int q0 = app.GetUserPreferenceIntegerValue((int)swUserPreferenceIntegerValue_e.swSTLQuality);
+                int q = so.Stl == "coarse" ? (int)swSTLQuality_e.swSTLQuality_Coarse : so.Stl == "fine" ? (int)swSTLQuality_e.swSTLQuality_Fine : q0;
+                if (so.Stl != null && so.Stl != "coarse" && so.Stl != "fine") return Result.Fail("stl: coarse or fine.");
+                if (q != q0)
+                {
+                    app.SetUserPreferenceIntegerValue((int)swUserPreferenceIntegerValue_e.swSTLQuality, q);
+                    restore.Add(() => app.SetUserPreferenceIntegerValue((int)swUserPreferenceIntegerValue_e.swSTLQuality, q0));
+                }
+                int u = app.GetUserPreferenceIntegerValue((int)swUserPreferenceIntegerValue_e.swExportStlUnits);
+                bool bin = app.GetUserPreferenceToggle((int)swUserPreferenceToggle_e.swSTLBinaryFormat);
+                used.Add("STL " + (bin ? "binary" : "ASCII") + ", units " + Enum.GetName(typeof(swLengthUnit_e), u)
+                         + ", quality " + (q == 1 ? "coarse" : q == 2 ? "fine" : "custom (deviation " + (app.GetUserPreferenceDoubleValue((int)swUserPreferenceDoubleValue_e.swSTLDeviation) * 1000).ToString("0.###", CultureInfo.InvariantCulture) + " mm)")
+                         + (u != (int)swLengthUnit_e.swMM ? " — WARNING not mm (Tools > Options > Export > STL)" : ""));
+            }
+            bool ok;
+            try { ok = doc.Extension.SaveAs(path, (int)swSaveAsVersion_e.swSaveAsCurrentVersion, op, export, ref e, ref w); }
+            finally { foreach (var r in restore) r(); }
             if (ok)
             {
                 int sheets = allSheets ? ((string[])((DrawingDoc)doc).GetSheetNames() ?? new string[0]).Length : 0;
-                return Result.Text((native && !copy ? "saved " : "exported ") + path + (sheets > 0 ? " (" + sheets + " sheet(s))" : "") + (w != 0 ? " (warnings " + Flags(typeof(swFileSaveWarning_e), w) + ")" : ""));
+                var sb = new StringBuilder((native && !copy ? "saved " : "exported ") + path + (sheets > 0 ? " (" + sheets + " sheet(s))" : "") + (w != 0 ? " (warnings " + Flags(typeof(swFileSaveWarning_e), w) + ")" : ""));
+                if (used.Count > 0) sb.Append("\noptions: " + string.Join("; ", used));
+                if (so.Verify && allSheets)
+                {
+                    int pages = PdfPages(path);
+                    sb.Append(pages == sheets ? "\nverified: the PDF has " + pages + " page(s), one per sheet" : "\nWARNING the PDF has " + pages + " page(s) for " + sheets + " sheet(s)");
+                }
+                if (so.Verify && Neutral3D.Contains(ext) && part != null) sb.Append("\n" + VerifyNeutral(app, doc, path));
+                if (dxf && part != null && !so.Flat && FlatPatternOf(doc) != null)
+                    sb.Append("\nNOTE this is a sheet-metal part: for the blank (laser, waterjet, punch) export the flat pattern with flat:true.");
+                if (ext == ".dxf") sb.Append(DxfInfo(path));
+                return Result.Text(sb.ToString());
             }
             return Result.Fail("save failed (" + Flags(typeof(swFileSaveError_e), e) + "): " + path + SaveDiagnosis(path, ext, native));
+        }
+
+        /// SOLIDWORKS 2024+ saves a part as one of the previous releases (IAdvancedSaveAsOptions). Always as a copy under
+        /// another name: without ModifyItemsNameAndPath SaveAs3 ignores the path and overwrites the open file in the old
+        /// version. A release it cannot write is answered "ok" with a current-version file: the version is read back.
+        static Result SavePrevious(ModelDoc2 doc, string path, int version)
+        {
+            var app = Conn.App;
+            if (doc.GetType() != (int)swDocumentTypes_e.swDocPART)
+                return Result.Fail("version: parts only for now (assemblies and drawings save their references too). Send STEP or Parasolid otherwise.");
+            if (string.IsNullOrEmpty(path)) return Result.Fail("version: give path, a new name for the copy (e.g. Part_2025.SLDPRT).");
+            path = Config.Resolve(path);
+            var err0 = Config.CheckWritable(path);
+            if (err0 != null) return Result.Fail(err0);
+            if (!path.EndsWith(".sldprt", StringComparison.OrdinalIgnoreCase)) return Result.Fail("version: the copy is a .SLDPRT.");
+            if (string.Equals(Path.GetFullPath(path), doc.GetPathName(), StringComparison.OrdinalIgnoreCase))
+                return Result.Fail("version: give another name; the open file is not overwritten in an older version.");
+            int cur = 1992 + int.Parse(app.RevisionNumber().Split('.')[0], CultureInfo.InvariantCulture);   // 34 -> 2026
+            int year = version > 3000 ? version / 1000 + 2007 : version;
+            int code = (year - 2007) * 1000;                                                                   // 2025 -> 18000
+            if (year >= cur || year < 2013) return Result.Fail("version: a release before " + cur + " (this SOLIDWORKS saves back to the two previous ones).");
+            Directory.CreateDirectory(Path.GetDirectoryName(path));
+            var adv = (AdvancedSaveAsOptions)doc.Extension.GetAdvancedSaveAsOptions(0);
+            adv.SaveAllAsCopy = true;
+            object ids, names, paths;
+            adv.GetItemsNameAndPath(out ids, out names, out paths);
+            adv.ModifyItemsNameAndPath(ids, new[] { Path.GetFileName(path) }, new[] { Path.GetDirectoryName(path) });
+            adv.SaveAsPreviousVersion = code;
+            int e = 0, w = 0;
+            bool ok = doc.Extension.SaveAs3(path, (int)swSaveAsVersion_e.swSaveAsCurrentVersion, (int)swSaveAsOptions_e.swSaveAsOptions_Silent, null, adv, ref e, ref w);
+            if (!ok || !File.Exists(path)) return Result.Fail("save as " + year + " failed (" + Flags(typeof(swFileSaveError_e), e) + "): " + path + " (an item not supported by that release? Do it by hand: File > Save As shows the Previous Release Check)");
+            var hist = app.VersionHistory(path) as Array;
+            string last = hist == null || hist.Length == 0 ? "" : Convert.ToString(hist.GetValue(hist.Length - 1), CultureInfo.InvariantCulture);
+            if (!last.StartsWith(code + "[", StringComparison.Ordinal))
+            {
+                try { File.Delete(path); } catch { }
+                return Result.Fail("SOLIDWORKS answered ok but the file is not in " + year + " (version " + last + "): this release cannot write it. Deleted. Send STEP or Parasolid and say the feature tree is lost.");
+            }
+            return Result.Text("saved a copy for SOLIDWORKS " + year + ": " + path + " (version read back: " + code + "; the open document is still " + doc.GetTitle() + ")");
+        }
+
+        /// Reopens an exported neutral 3D file and compares solids and volume with the part.
+        static string VerifyNeutral(SldWorks app, ModelDoc2 doc, string path)
+        {
+            string title = doc.GetTitle();
+            try
+            {
+                double v0 = ((MassProperty)doc.Extension.CreateMassProperty()).Volume;
+                int n0 = (((PartDoc)doc).GetBodies2((int)swBodyType_e.swSolidBody, true) as object[] ?? new object[0]).Length;
+                int err = 0;
+                var m = app.LoadFile4(path, "r", app.GetImportFileData(path), ref err) as ModelDoc2;
+                if (m == null) return "WARNING could not reopen the exported file to check it (error " + err + ")";
+                double v1 = 0; int n1 = 0;
+                try
+                {
+                    var mp = m.Extension.CreateMassProperty() as MassProperty;
+                    if (mp != null) v1 = mp.Volume;
+                    var pd = m as PartDoc;
+                    if (pd != null) n1 = (pd.GetBodies2((int)swBodyType_e.swSolidBody, true) as object[] ?? new object[0]).Length;
+                }
+                finally { app.CloseDoc(m.GetTitle()); int ae = 0; app.ActivateDoc3(title, false, 0, ref ae); }
+                bool same = n1 == n0 && Math.Abs(v1 - v0) <= Math.Max(1e-12, v0 * 0.001);
+                return (same ? "verified: " : "WARNING after reopening: ") + n1 + " solid(s), volume " + (v1 * 1e9).ToString("0.#", CultureInfo.InvariantCulture)
+                       + " mm³ (part: " + n0 + ", " + (v0 * 1e9).ToString("0.#", CultureInfo.InvariantCulture) + " mm³)"
+                       + (same ? "" : " — open it and run Import Diagnostics; surfaces or gaps are not a solid");
+            }
+            catch (Exception ex) { return "WARNING could not check the export: " + ex.Message; }
+        }
+
+        static int PdfPages(string path)
+        {
+            try { return System.Text.RegularExpressions.Regex.Matches(File.ReadAllText(path, Encoding.GetEncoding(28591)), @"/Type\s*/Page(?![s\w])").Count; }
+            catch { return -1; }
+        }
+
+        /// Size and entity count of a DXF, from its header and ENTITIES section (drawing units, usually mm).
+        static string DxfInfo(string path)
+        {
+            try
+            {
+                var L = File.ReadAllLines(path, Encoding.GetEncoding(28591)).Select(s => s.Trim()).ToArray();
+                Func<string, string> pt = h => { int i = Array.IndexOf(L, h); return i < 0 || i + 4 >= L.Length ? "?" : L[i + 2] + "," + L[i + 4]; };
+                int ents = 0; bool inE = false;
+                for (int i = 0; i + 1 < L.Length; i += 2)
+                {
+                    if (L[i] == "2" && L[i + 1] == "ENTITIES") inE = true;
+                    else if (inE && L[i] == "0") { if (L[i + 1] == "ENDSEC") break; ents++; }
+                }
+                return "\nDXF: " + ents + " entities, extents " + pt("$EXTMIN") + " to " + pt("$EXTMAX");
+            }
+            catch { return ""; }
+        }
+
+        static Feature FlatPatternOf(ModelDoc2 doc)
+        {
+            for (var f = doc.FirstFeature() as Feature; f != null; f = f.GetNextFeature() as Feature)
+                if (f.GetTypeName2() == "FlatPattern") return f;
+            return null;
         }
 
         /// The names of all bits set in a flags code, e.g. "swFileLockError | swGenericSaveError".
@@ -1384,6 +1565,8 @@ namespace Jeannot
             }
             var known = new[] { ".pdf", ".step", ".stp", ".igs", ".iges", ".x_t", ".x_b", ".sat", ".stl", ".3mf", ".dxf", ".dwg", ".jpg", ".png", ".tif", ".edrw", ".eprt", ".easm", ".3dxml", ".obj", ".ply", ".wrl", ".vda", ".ifc", ".glb", ".gltf", ".html" };
             if (!native && !known.Contains(ext)) why.Add("'" + ext + "' may not be an export format of this document type");
+            if ((ext == ".dxf" || ext == ".dwg") && Conn.Doc is PartDoc)
+                why.Add("a part goes to DXF/DWG only as its sheet-metal flat pattern (flat:true) or through a drawing of it");
             if (why.Count == 0) why.Add("the file system shows nothing wrong: look for a [dialog] line, or save the document natively first");
             return "\n  - " + string.Join("\n  - ", why);
         }
