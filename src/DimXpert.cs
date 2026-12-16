@@ -193,6 +193,21 @@ namespace Jeannot
                         sb.Append("scheme (" + type + ", " + tol + ", " + pat + (Bool(a, "compound") ? "" : ", without counterbore/countersink/compound holes: add those with action size") + "): "
                             + (after - before) + " annotation(s) created");
                         sb.Append(LeaderHint(doc, cylBefore));
+                        // mmc=false does not always keep Ⓜ off: a flange's bore (chamfered at both ends, datum B on it before
+                        // the scheme) got one (15/12); a plain revolved or extruded ring, with or without datum B first, did not.
+                        // Cause not isolated: say so, since the frame cannot be edited by API
+                        if (!doc.Extension.GetUserPreferenceToggle((int)swUserPreferenceToggle_e.swPartDimXpertGeometricApplyMMC, 0))
+                        {
+                            var stray = ((object[])dx.GetAnnotations() ?? new object[0]).Cast<DX.DimXpertAnnotation>().Where(x =>
+                            {
+                                var g = (x.GetDisplayEntity() as Annotation) == null ? null : ((Annotation)x.GetDisplayEntity()).GetSpecificAnnotation() as Gtol;
+                                return g != null && TypeName(x) != "GeoTol_Position" && Frame(g).Contains("MOD-MMC");
+                            }).ToList();
+                            if (stray.Count > 0)
+                                sb.Append("\nWARNING Ⓜ although mmc=false on " + string.Join(", ", stray.Select(x => x.Name))
+                                    + ": SOLIDWORKS added it anyway (seen on a chamfered bore; cause not isolated). Frames cannot be edited by API:"
+                                    + " leave it as a correction by hand (sw_progress teach=\"DimXpert: editá el marco y quitá la Ⓜ\" or manual=) and say so in the report.");
+                        }
                         break;
                     }
 
@@ -361,6 +376,29 @@ namespace Jeannot
         }
 
         // ------------------------------------------------------------------ list
+        /// Where a DimXpert feature's faces are, in model doc units: two features of one size (a hub split by a groove gives
+        /// two Ø40, each with its own runout) are told apart only by this. The bounding box of its faces, per axis.
+        static string Extent(DX.DimXpertFeature f, double um)
+        {
+            try
+            {
+                var faces = f.GetFaces() as object[];
+                if (faces == null || faces.Length == 0) return "";
+                double[] b = null;
+                foreach (Face2 fc in faces.OfType<Face2>())
+                {
+                    var q = (double[])fc.GetBox();
+                    if (q == null) continue;
+                    if (b == null) b = (double[])q.Clone();
+                    else for (int i = 0; i < 3; i++) { b[i] = Math.Min(b[i], q[i]); b[i + 3] = Math.Max(b[i + 3], q[i + 3]); }
+                }
+                if (b == null) return "";
+                Func<int, string> ax = i => "XYZ"[i] + " " + F(b[i] / um) + ".." + F(b[i + 3] / um);
+                return " (" + faces.Length + " face" + (faces.Length > 1 ? "s" : "") + ", " + ax(0) + " " + ax(1) + " " + ax(2) + ")";
+            }
+            catch { return ""; }
+        }
+
         static Result List(ModelDoc2 doc, DX.DimXpertPart dx, double um)
         {
             var sb = new StringBuilder();
@@ -372,7 +410,7 @@ namespace Jeannot
                 try
                 {
                     var f = x.Feature;
-                    line += " | " + (f == null ? "NO FEATURE" : f.Name);
+                    line += " | " + (f == null ? "NO FEATURE" : f.Name + Extent(f, um));
                 }
                 catch { }
                 var an = x.GetDisplayEntity() as Annotation;

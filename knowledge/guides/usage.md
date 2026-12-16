@@ -124,7 +124,10 @@ The order matters (recipe/dimxpert-gtol-api-limits); each action ends with the D
 5. `action=size dims=[{"nominal":44.525,"limits":[44.45,44.6]},{"name":"Diámetro3@","dev":[-0.268,-0.032],"style":"bilateral"}]`:
    tolerances on the scheme's dimensions (`style` limit by default; decimals from the numbers given). With `select` it first
    adds a size dimension to that feature; `action=location select=[plane, plane]` adds a distance between two parallel planes.
-6. `action=list`: every annotation with its feature, value, limits or frame, and DANGLING marks.
+6. `action=list`: every annotation with its feature (and where its faces are: `X a..b Y c..d Z e..f`), value, limits or
+   frame, and DANGLING marks. Two features of one size (a hub split by a groove gives two Ø40, each with its own runout)
+   are told apart by where they are: delete the frame the drawing does not ask for (step 7, `name`). The scheme can put Ⓜ
+   on a frame even with `mmc=false` (seen on a chamfered bore): `scheme` warns, and it stays as a correction by hand.
 7. `action=delete items=[{"type":"CircularRunout","not_on":20.065},{"type":"DistanceBetween","nominal":5.7}]`: removes
    what the scheme made and the drawing does not ask for. `type` is part of the type `list` shows (language neutral),
    `nominal` a dimension's value, `on`/`not_on` the size of the feature it belongs to, `name` the start of its name.

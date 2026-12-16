@@ -20,6 +20,9 @@
   section; an agent then drew one by hand). The report suggests it when a view on the sheet looks the right way and
   annotations are still missing. Each view whose annotation view still has annotations off the sheet is imported once
   more after a rebuild. The "N of M on this sheet" count no longer counts dangling annotations.
+- `sw_dimxpert list` says where each feature's faces are (`Z 23..38`): two features of one size (the two Ø40 of a hub
+  split by a groove, each with its own runout) can be told apart and the extra frame deleted. `scheme` warns when a frame
+  still has Ⓜ although `mmc=false` (seen on a chamfered bore; cause not isolated).
 - Tests: paths leaving the workspace (`..`, UNC, another drive) are refused; material by English name and unknown name;
   the active-document guard; error hints.
 - **A project's own configuration:** `JEANNOT_CONFIG` (set in the `env` of the project's MCP registration) names its
