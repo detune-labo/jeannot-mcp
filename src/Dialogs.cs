@@ -19,7 +19,9 @@ namespace Jeannot
         /// Seconds a dialog must stay open before it is answered (progress windows and quick popups are left alone).
         public static int GraceSeconds = 3;
 
-        readonly bool saveAllowed;
+        volatile bool saveAllowed;
+        /// Set once the documents were checked (the guard starts before that, so a dialog left open cannot block the check).
+        public bool SaveAllowed { set { saveAllowed = value; } }
         readonly Thread thread;
         volatile bool stop;
         readonly List<string> report = new List<string>();

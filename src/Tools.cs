@@ -116,24 +116,41 @@ namespace Jeannot
             bool shown = name != "sw_progress";
             if (shown) Progress.ToolStarted(name);
             Result r = null;
-            var changed = DocChange(name);
-            if (changed != null && !ReadOnlyTools.Contains(name))
-            {   // a tool that changes things does not run on a document the agent did not choose
-                var now = DocTitle();
-                r = Result.Fail("Not run: the active document changed from '" + lastDoc + "' to '" + now + "' between calls (not by a tool). "
-                    + "Go on with sw_file activate '" + lastDoc + "', or sw_file activate '" + now + "' if that one is intended.");
-                Progress.ToolFinished(name, a, r);
+            // The guard starts before any call into SOLIDWORKS: a dialog that opened after the previous call returned (DimXpert's
+            // "the tolerance over-constrains the part") blocks even the checks below, and nothing would answer it.
+            var guard = NoSw.Contains(name) || !Conn.Running ? null : new DialogGuard(false);
+            try
+            {
+                var changed = DocChange(name);
+                if (changed != null && !ReadOnlyTools.Contains(name))
+                {   // a tool that changes things does not run on a document the agent did not choose
+                    var now = DocTitle();
+                    r = Result.Fail("Not run: the active document changed from '" + lastDoc + "' to '" + now + "' between calls (not by a tool). "
+                        + "Go on with sw_file activate '" + lastDoc + "', or sw_file activate '" + now + "' if that one is intended.");
+                    AddDialogs(r, guard);
+                    Progress.ToolFinished(name, a, r);
+                    return r;
+                }
+                if (guard != null) guard.SaveAllowed = SaveAllSafe();
+                try { r = Dispatch(name, a); }
+                finally { if (shown) Progress.ToolFinished(name, a, r); }
+                // only a tool that can open, create or switch documents moves the reference: a read-only one only warns, so the next tool that modifies still refuses
+                if (!NoSw.Contains(name) && (!ReadOnlyTools.Contains(name) || lastDoc == null)) lastDoc = DocTitle() ?? lastDoc;
+                AddDialogs(r, guard);
+                if (changed != null) r.Texts.Insert(0, changed);
+                if (unknown != null) r.Texts.Add(unknown);
+                var teach = Progress.TakeTeach();
+                if (teach != null) r.Texts.Add(teach);
                 return r;
             }
-            try { r = NoSw.Contains(name) || !Conn.Running ? Dispatch(name, a) : Guarded(name, a); }
-            finally { if (shown) Progress.ToolFinished(name, a, r); }
-            // only a tool that can open, create or switch documents moves the reference: a read-only one only warns, so the next tool that modifies still refuses
-            if (!NoSw.Contains(name) && (!ReadOnlyTools.Contains(name) || lastDoc == null)) lastDoc = DocTitle() ?? lastDoc;
-            if (changed != null) r.Texts.Insert(0, changed);
-            if (unknown != null) r.Texts.Add(unknown);
-            var teach = Progress.TakeTeach();
-            if (teach != null) r.Texts.Add(teach);
-            return r;
+            finally { if (guard != null) guard.Dispose(); }
+        }
+
+        static void AddDialogs(Result r, DialogGuard guard)
+        {
+            if (guard == null || r == null) return;
+            var rep = guard.Report;
+            if (rep.Length > 0) r.Texts.Add(string.Join("\n", rep));
         }
 
         // Parameters a tool reads besides its schema (kept out of the schema to keep the tool list short; see guide/usage).
@@ -214,17 +231,6 @@ namespace Jeannot
                 try { return Program.Json.DeserializeObject(s); } catch { return v; }
             }
             return v;
-        }
-
-        static Result Guarded(string name, Dictionary<string, object> a)
-        {
-            using (var guard = new DialogGuard(SaveAllSafe()))
-            {
-                var r = Dispatch(name, a);
-                var rep = guard.Report;
-                if (rep.Length > 0) r.Texts.Add(string.Join("\n", rep));
-                return r;
-            }
         }
 
         static double? Num(Dictionary<string, object> a, string k) { object v; return a.TryGetValue(k, out v) && v != null ? (double?)Convert.ToDouble(v, CultureInfo.InvariantCulture) : null; }
