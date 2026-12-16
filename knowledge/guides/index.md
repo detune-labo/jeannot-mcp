@@ -14,7 +14,7 @@ Keywords / ES: mapa, índice, qué leer antes de cada tarea, por dónde empezar,
 ## By task
 | Task (ES) | Criteria (guides) | Verified procedures (recipes) | Main tools |
 |---|---|---|---|
-| Model a part (modelar una pieza) | guide/modeling, guide/materials | recipe/sketch-fully-defined, recipe/extrude-cut-mirror, recipe/configurations, recipe/material-properties, recipe/api-basics | sw_sketch, sw_feature, sw_call, sw_check, sw_view, sw_measure |
+| Model a part (modelar una pieza) | guide/modeling, guide/materials | recipe/sketch-fully-defined, recipe/extrude-cut-mirror, recipe/hole-wizard, recipe/configurations, recipe/material-properties, recipe/api-basics | sw_sketch, sw_feature, sw_call, sw_check, sw_view, sw_measure |
 | Model from a drawing, image or PDF (modelar desde un plano o imagen) | guide/reading-drawings, guide/modeling, guide/drafting-standards (conventions being read) | recipe/drawing-reading | sw_image (guide/usage 1c), then as above |
 | Sheet metal (chapa) | guide/sheet-metal | recipe/sheet-metal | sw_feature, sw_check (unfolding) |
 | Weldments, structural frames (soldaduras, estructuras) | guide/weldments | | sw_call, sw_run |

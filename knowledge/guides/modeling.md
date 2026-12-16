@@ -55,7 +55,8 @@ Domain map for parts. Details of any command: `sw_docs_search scope=ui`, workflo
 ## Feature strategy
 - Order: main body → secondary bodies → cuts and holes → patterns/mirrors → fillets and chamfers last (they depend on edges that change).
 - Keep sketches simple: several simple features rebuild and edit better than one complex sketch.
-- Holes: Hole Wizard (standard sizes, carries the thread and callout to the drawing) instead of plain extruded circles.
+- Holes: Hole Wizard (standard sizes, carries the thread and callout to the drawing) instead of plain extruded circles
+  (API: recipe/hole-wizard; a plain hole through all needs the definition path, not HoleWizard5).
 - Patterns and mirrors of **features** before copying geometry by hand; pattern the seed feature, not its faces.
 - References: reference base planes or stable features, not faces/edges created by fillets or later features.
 - Multibody parts are for tools (weldments, sheet-metal groups, mold design, local operations), not a replacement for assemblies.

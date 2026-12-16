@@ -1,6 +1,9 @@
 # Changelog
 
 ## 0.4.0 — unreleased
+- **New recipe `hole-wizard`:** a plain hole through all (clearance, drilled) is made with `CreateDefinition` +
+  `InitializeHole` + `CreateFeature`, because `HoleWizard5` returns null for that case; blind, counterbore, extra locations
+  and dimensioning the location sketch are covered too. Linked from guide/modeling and guide/index.
 - **Reviewed against the official MCP server guidelines** (Anthropic's `mcp-server-dev` plugin):
   - every tool has annotations: `title`, `readOnlyHint`, `destructiveHint` for the tools that can delete or overwrite, and
     `openWorldHint` false (local only);
