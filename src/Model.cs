@@ -1190,7 +1190,16 @@ namespace Jeannot
                         // a document loaded only as an assembly's reference (no window) or read-only is flagged modified by a
                         // rebuild alone: closing it loses nothing of the user's. One with a window and unsaved changes, or never
                         // saved, does: it closes only with discard:true.
-                        var docs = all ? ((object[])app.GetDocuments() ?? new object[0]).Cast<ModelDoc2>().ToList() : new List<ModelDoc2> { Conn.Doc };
+                        var open = ((object[])app.GetDocuments() ?? new object[0]).Cast<ModelDoc2>().ToList();
+                        List<ModelDoc2> docs;
+                        if (all) docs = open;
+                        else if (!string.IsNullOrEmpty(path))
+                        {   // path names the document to close (before, it was ignored and the active one was closed)
+                            var target = FindDoc(open, path);
+                            if (target == null) return Result.Fail("No open document matches '" + path + "'. Open: " + string.Join(", ", open.Select(x => x.GetTitle())));
+                            docs = new List<ModelDoc2> { target };
+                        }
+                        else docs = new List<ModelDoc2> { Conn.Doc };
                         if (docs.Count == 0 || docs[0] == null) return Result.Text("no document open");
                         Func<ModelDoc2, bool> rebuiltOnly = x => x.IsOpenedReadOnly() || (!x.Visible && !string.IsNullOrEmpty(x.GetPathName()));
                         var changed = docs.Where(x => (x.GetSaveFlag() || string.IsNullOrEmpty(x.GetPathName())) && !rebuiltOnly(x)).Select(x => x.GetTitle()).ToList();
@@ -1199,8 +1208,15 @@ namespace Jeannot
                             return Result.Fail("NOT closed: unsaved changes (or never saved) in " + string.Join(", ", changed)
                                 + ". Save them (sw_file save) or close with discard:true to lose them.");
                         string title0 = docs[0].GetTitle();
+                        string path0 = docs[0].GetPathName();
                         if (all) app.CloseAllDocuments(true);
-                        else app.CloseDoc(title0);
+                        else
+                        {
+                            app.CloseDoc(string.IsNullOrEmpty(path0) ? title0 : path0);
+                            var still = ((object[])app.GetDocuments() ?? new object[0]).Cast<ModelDoc2>()
+                                .Any(x => string.IsNullOrEmpty(path0) ? x.GetTitle() == title0 : string.Equals(x.GetPathName(), path0, StringComparison.OrdinalIgnoreCase));
+                            if (still) app.CloseDoc(title0);
+                        }
                         return Result.Text("closed " + (all ? "all documents" : title0)
                             + (changed.Count > 0 ? "; changes discarded (discard:true) in: " + string.Join(", ", changed) : "")
                             + (rebuilt.Count > 0 ? "; only rebuilt, not saved (references or read-only): " + string.Join(", ", rebuilt) : "")
@@ -1213,16 +1229,24 @@ namespace Jeannot
 
         /// Makes an open document the target of the tools: by title, full path or file name. A document loaded only as a
         /// reference of an assembly has no window: it gets one (OpenDoc6) before being brought to the front.
+        /// An open document by full path, file name (with extension: a part and its drawing share the title) or title.
+        static ModelDoc2 FindDoc(List<ModelDoc2> docs, string key)
+        {
+            string k = key.Trim();
+            Func<ModelDoc2, bool> byTitle = x => string.Equals(x.GetTitle(), k, StringComparison.OrdinalIgnoreCase) ||
+                                                 string.Equals(Path.GetFileNameWithoutExtension(x.GetTitle()), Path.GetFileNameWithoutExtension(k), StringComparison.OrdinalIgnoreCase) && Path.GetExtension(k).Length == 0;
+            string full = null;
+            try { full = Config.Resolve(k); } catch { }
+            return docs.FirstOrDefault(x => full != null && string.Equals(x.GetPathName(), full, StringComparison.OrdinalIgnoreCase))
+                ?? docs.FirstOrDefault(x => string.Equals(Path.GetFileName(x.GetPathName()), Path.GetFileName(k), StringComparison.OrdinalIgnoreCase))
+                ?? docs.FirstOrDefault(byTitle);
+        }
+
         static Result Activate(SldWorks app, string key)
         {
             if (string.IsNullOrEmpty(key)) return Result.Fail("Give path: the title, full path or file name of an open document.");
             var docs = ((object[])app.GetDocuments() ?? new object[0]).Cast<ModelDoc2>().ToList();
-            string k = key.Trim();
-            Func<ModelDoc2, bool> byTitle = x => string.Equals(x.GetTitle(), k, StringComparison.OrdinalIgnoreCase) ||
-                                                 string.Equals(Path.GetFileNameWithoutExtension(x.GetTitle()), Path.GetFileNameWithoutExtension(k), StringComparison.OrdinalIgnoreCase) && Path.GetExtension(k).Length == 0;
-            var doc = docs.FirstOrDefault(x => string.Equals(x.GetPathName(), Config.Resolve(k), StringComparison.OrdinalIgnoreCase))
-                   ?? docs.FirstOrDefault(x => string.Equals(Path.GetFileName(x.GetPathName()), Path.GetFileName(k), StringComparison.OrdinalIgnoreCase))
-                   ?? docs.FirstOrDefault(byTitle);
+            var doc = FindDoc(docs, key);
             if (doc == null) return Result.Fail("No open document matches '" + key + "'. Open: " + string.Join(", ", docs.Select(x => x.GetTitle())));
             string note = "";
             if (!doc.Visible && !string.IsNullOrEmpty(doc.GetPathName()))

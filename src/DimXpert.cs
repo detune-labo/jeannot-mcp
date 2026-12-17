@@ -420,7 +420,7 @@ namespace Jeannot
                     var dd = sp as DisplayDimension;
                     var dt = sp as DatumTag;
                     var g = sp as Gtol;
-                    if (dd != null) line += " | " + DimText(dd, um);
+                    if (dd != null) line += " | " + (DxText(x, dd) ?? DimText(dd, um));
                     if (dt != null) line += " | datum " + dt.GetLabel();
                     if (g != null) line += " | " + Frame(g);
                     if (an.IsDangling()) line += " | DANGLING";
@@ -447,6 +447,34 @@ namespace Jeannot
             if (x == null) return "?";
             try { return x.Type.ToString().Replace("swDimXpertAnnotationType_", "").Replace("swDimXpert", ""); }
             catch { return "?"; }
+        }
+
+        /// Value of an angular DimXpert dimension (radians in the API: before, 90° was listed as 1570.7963) or of one whose
+        /// display dimension is a placeholder (chamfer dimensions carry 1e-7): read from the DimXpert annotation.
+        /// Linear values come in document units. Null: use the display dimension.
+        static string DxText(DX.DimXpertAnnotation x, DisplayDimension dd)
+        {
+            try
+            {
+                var t = x as DX.DimXpertDimensionTolerance;
+                if (t == null) return null;
+                var ch = x as DX.DimXpertChamferDimTol;
+                bool ang = x.Type.ToString().IndexOf("Angle", StringComparison.OrdinalIgnoreCase) >= 0
+                        || (ch != null && ch.ChamferType == DX.swDimXpertChamferDimensionType_e.swDimXpertChamferDimensionType_Angle);
+                var d0 = dd.GetDimension2(0);
+                bool placeholder = d0 == null || Math.Abs(d0.SystemValue) < 1e-6;
+                if (!ang && !placeholder) return null;
+                double k = ang ? 180 / Math.PI : 1;
+                string unit = ang ? "°" : "";
+                double nom = t.GetNominalValue(), up = 0, lo = 0;
+                string s = F(nom * k) + unit;
+                if (t.GetUpperAndLowerLimit(ref up, ref lo) && (Math.Abs(up - nom) > 1e-12 || Math.Abs(nom - lo) > 1e-12))
+                    s += t.DimensionType == DX.swDimXpertDimensionToleranceType_e.swDimXpertDimTolType_LimitDimension
+                        ? " limits " + F(up * k) + unit + "/" + F(lo * k) + unit
+                        : " " + F((lo - nom) * k) + "/+" + F((up - nom) * k) + unit;
+                return s;
+            }
+            catch { return null; }
         }
 
         static string DimText(DisplayDimension dd, double um)
