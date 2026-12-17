@@ -487,6 +487,27 @@ Section "modal dialog guard"
 # A modal message box blocks the API call until someone answers it: the guard must answer it within seconds.
 $o = Tool "sw_run" '{"code":"int r=swApp.SendMsgToUser2(\"jeannot test dialog\", (int)swMessageBoxIcon_e.swMbWarning, (int)swMessageBoxBtn_e.swMbOkCancel); P(\"answer \"+(swMessageBoxResult_e)r);"}'
 Check "dialog cancelled, call returned" ($o -match "answer swMbHitCancel" -and $o -match "pressed") $o
+# A dialog left open by a call that is gone (the agent moved on, or the process ended): the next call that lasts answers it,
+# and only says "pressed" when the dialog really closed (a posted click is lost when SOLIDWORKS is not the active window).
+Add-Type -TypeDefinition @"
+using System; using System.Text; using System.Runtime.InteropServices;
+public class JtDlg { public delegate bool P(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumWindows(P p, IntPtr l);
+  [DllImport("user32.dll")] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint p);
+  public static int Count(uint pid) { int n = 0; EnumWindows((h, l) => { uint p; GetWindowThreadProcessId(h, out p); var c = new StringBuilder(64); GetClassName(h, c, 64);
+    if (p == pid && IsWindowVisible(h) && c.ToString() == "#32770") n++; return true; }, IntPtr.Zero); return n; } }
+"@
+$swPid = [uint32](Get-Process SLDWORKS | Select-Object -First 1).Id
+$left = New-Object System.Diagnostics.ProcessStartInfo $exe
+$left.Arguments = '--tool sw_run "{\"code\":\"swApp.SendMsgToUser2(\\\"jeannot left dialog\\\", (int)swMessageBoxIcon_e.swMbWarning, (int)swMessageBoxBtn_e.swMbOk);\"}"'
+$left.UseShellExecute = $false; $left.CreateNoWindow = $true
+$lp = [System.Diagnostics.Process]::Start($left); Start-Sleep -Milliseconds 1500
+if (-not $lp.HasExited) { $lp.Kill() }
+$before = [JtDlg]::Count($swPid)
+$o = Tool "sw_run" '{"code":"System.Threading.Thread.Sleep(4500); P(\"waited\");"}'
+Check "a dialog left open is answered by the next call, and really closed" ($before -ge 1 -and $o -match "pressed" -and [JtDlg]::Count($swPid) -eq 0) ("dialogs before: $before, after: " + [JtDlg]::Count($swPid) + "`n" + $o)
 
 Section "add-in catalogue"
 # Built-in add-ins registered under HKLM\SOFTWARE\SolidWorks\Applications (Routing, Utilities) must be listed; translators must not.

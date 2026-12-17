@@ -116,16 +116,43 @@ namespace Jeannot
 
             if (pick.Key != IntPtr.Zero)
             {
-                // BM_CLICK on the button itself: task-dialog buttons have no control ID, so WM_COMMAND to the dialog would
-                // trigger the default button instead.
-                PostMessage(pick.Key, 0x00F5 /*BM_CLICK*/, IntPtr.Zero, IntPtr.Zero);
-                Add(line + " → pressed \"" + pick.Value + "\"" + (saveAll && !saveAllowed ? " (save refused: a document is outside the workspace, read-only or never saved)" : ""));
+                string how = Press(dlg, pick.Key);
+                Add(line + (how != null ? " → pressed \"" + pick.Value + "\"" : " → WARNING could not press \"" + pick.Value + "\": the dialog is still open in SOLIDWORKS (ask the user to answer it)")
+                    + (saveAll && !saveAllowed ? " (save refused: a document is outside the workspace, read-only or never saved)" : ""));
             }
             else
             {
                 PostMessage(dlg, 0x0010 /*WM_CLOSE*/, IntPtr.Zero, IntPtr.Zero);
-                Add(line + " → closed (Esc)");
+                Add(line + (Closed(dlg) ? " → closed (Esc)" : " → WARNING could not close it: the dialog is still open in SOLIDWORKS (ask the user to answer it)"));
             }
+        }
+
+        /// Presses a button of a dialog in another process and checks that the dialog closed. A posted BM_CLICK is lost when
+        /// the dialog is not the active window (the user is in another program): UI Automation's Invoke does not need focus.
+        /// Returns how it was pressed, or null if the dialog is still open.
+        static string Press(IntPtr dlg, IntPtr button)
+        {
+            try
+            {
+                object pat;
+                var el = System.Windows.Automation.AutomationElement.FromHandle(button);
+                if (el.TryGetCurrentPattern(System.Windows.Automation.InvokePattern.Pattern, out pat))
+                {
+                    ((System.Windows.Automation.InvokePattern)pat).Invoke();
+                    if (Closed(dlg)) return "automation";
+                }
+            }
+            catch (Exception e) { Program.Log("dialog invoke: " + e.Message); }
+            PostMessage(button, 0x00F5 /*BM_CLICK*/, IntPtr.Zero, IntPtr.Zero);   // task-dialog buttons have no control ID: no WM_COMMAND
+            if (Closed(dlg)) return "click";
+            PostMessage(dlg, 0x0010 /*WM_CLOSE*/, IntPtr.Zero, IntPtr.Zero);
+            return Closed(dlg) ? "close" : null;
+        }
+
+        static bool Closed(IntPtr dlg)
+        {
+            for (int i = 0; i < 15; i++) { if (!IsWindow(dlg) || !IsWindowVisible(dlg)) return true; Thread.Sleep(100); }
+            return false;
         }
 
         static bool IsSaveAll(string b) { return Regex.IsMatch(b, @"guardar\s+tod|save\s+all", RegexOptions.IgnoreCase); }
@@ -168,6 +195,7 @@ namespace Jeannot
         [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
         [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
         [DllImport("user32.dll")] static extern bool IsWindowEnabled(IntPtr h);
+        [DllImport("user32.dll")] static extern bool IsWindow(IntPtr h);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
         [DllImport("user32.dll")] static extern int GetDlgCtrlID(IntPtr h);
         [DllImport("user32.dll", EntryPoint = "GetWindowLongPtr")] static extern IntPtr GetWindowLong(IntPtr h, int i);
