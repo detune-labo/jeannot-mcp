@@ -2,6 +2,14 @@
 Status: verified on SOLIDWORKS 2026 (34.0.0)
 Keywords / ES: asistente para taladro, taladro de margen, taladro pasante, por todo, refrentado, avellanado, roscado, agujero.
 
+## With sw_feature (one hole)
+`sw_feature type=swFmHoleWzd select=[{type:'FACE', at:[x,y,z]}] calls=[{method:'InitializeHole', args:[2,8,144,'M8',1]}]`
+puts the hole at the point given: on a planar face Jeannot selects the face by a ray landing on that point, so SOLIDWORKS
+keeps it as the hole location (a face chosen by shape has no pick point: on a ring face the hole fell in the bore and
+CreateFeature returned null). Check the location with the point of its location sketch. For several holes, add points to
+that sketch (below) or pattern the hole (`swFmCirPattern`: the hole mark 4, the axis mark 1; with EqualSpacing, Spacing is
+the TOTAL angle: 360deg for a full circle).
+
 ## Plain hole through all (clearance / drilled): use the definition, not HoleWizard5
 ```csharp
 var fm = doc.FeatureManager;

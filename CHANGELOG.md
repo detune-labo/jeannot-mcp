@@ -1,6 +1,23 @@
 # Changelog
 
 ## 0.4.0 — unreleased
+- **Fixes from the flange regression (17/12):**
+  - `sw_feature swFmHoleWzd`: a face given with `at` is selected with its pick point (a ray landing on it), which the
+    Hole Wizard uses as the hole location; before, CreateFeature returned null. Without `at` it fails with how to do it.
+  - Patterns: `sw_check` (and `sw_feature` right after creating one) warns when pattern instances overlap; `sw_feature`
+    reports the real angle between circular instances, and its description gives the selection marks and says that with
+    EqualSpacing, Spacing is the total angle (8 holes given 45deg landed on top of each other, and sw_check said OK).
+  - `sw_feature swFmRevolution|swFmRevCut` (FeatureRevolve2; axis = the sketch's only centerline or an item with mark 4)
+    and `swFmCosmeticThread` (InsertCosmeticThread3; reports the diameter of the edge it starts on).
+  - `sw_sketch`: an exception aborts and deletes the partial sketch, as the other errors did; a call with plane/face while
+    a sketch is still open fails instead of drawing into it (every entity came out twice). A failed revolve closes the
+    sketch it left open. A sketch segment picked by point is retried as EXTSKETCHSEGMENT and after a redraw.
+  - DimXpert annotation views that look the same way, turned about it: a drawing view takes the annotations of one only
+    (datum A and flatness never reached the section). `sw_dimxpert views` warns about them and `move to=<view>` picks
+    the one with most annotations; `sw_drawing annotations` names the twin and the move to make. An exact annotation
+    name no longer also matches longer ones.
+  - `sw_drawing annotations source=model` lists what it brought by sketch and view, and how to remove it; the parameter
+    description names the `dims` filter. Every thread diameter of the views gets its callout back on each import.
 - Guide `assemblies`: checks for every bolted joint (clearance hole per ISO 273, bolt length against the grip, thread
   engagement, washers, how to measure them, fastener interferences) and names and numbers (file name as part number,
   custom properties, mate names, folders, configurations).
