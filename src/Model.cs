@@ -211,6 +211,13 @@ namespace Jeannot
             using (new Sw.Quiet(app))
             {
                 bool created = false;
+                // A sketch still open (close=false, or a failure that left it) would take entities meant for a new sketch
+                if (sm.ActiveSketch != null && (a.ContainsKey("plane") || a.ContainsKey("face")))
+                {
+                    var open = Sw.ActiveSketch(doc);
+                    return Result.Fail("Sketch " + (open != null ? open.Name : "?") + " is still open, so these entities would go into it, not into a new sketch. "
+                        + "To add to it, repeat without plane/face; to close it first, call sw_sketch with no plane, face or entities.");
+                }
                 // Open the sketch
                 if (sm.ActiveSketch == null)
                 {
@@ -396,6 +403,12 @@ namespace Jeannot
                         }
                     }
                 }
+                catch (Exception ex)
+                {
+                    var inner = ex is TargetInvocationException && ex.InnerException != null ? ex.InnerException : ex;
+                    sm.AddToDB = addToDb;
+                    return Abort(doc, sketchFeat, created, Fmt(sb, inner.GetType().Name + ": " + inner.Message));
+                }
                 finally { sm.AddToDB = addToDb; doc.ClearSelection2(true); }
                 bool close = !a.TryGetValue("close", out o) || (o is bool && (bool)o);
                 // EditRebuild3 exits the sketch: rebuild only when it is closed anyway (the solver keeps the status live).
@@ -552,7 +565,7 @@ namespace Jeannot
         static bool SelectRef(ModelDoc2 doc, Dictionary<string, Ent> ents, string r)
         {
             if (r == "origin") return Sw.SelectOrigin(doc, true, 0);
-            if (r.StartsWith("$")) return Sw.Select(doc, Reflect.Resolve(r), true, 0);
+            if (r.StartsWith("$")) { object v; try { v = Reflect.Resolve(r); } catch { return false; } return Sw.Select(doc, v, true, 0); }
             var o = RefObj(ents, r);
             if (o == null) return Sw.Sel(doc, r, "", true) || Sw.Sel(doc, r, "EXTSKETCHSEGMENT", true) || Sw.Sel(doc, r, "EDGE", true);
             return Sw.Select(doc, o, true, 0);

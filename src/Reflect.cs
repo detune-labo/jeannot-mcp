@@ -529,13 +529,13 @@ namespace Jeannot
                         + "select=[{type:'FACE', at:[x,y,z]}] with the point on the face (model coordinates, see sw_status for the axes). "
                         + "A face chosen by shape has no pick point (on a ring face it falls in the bore and CreateFeature returns null). "
                         + "More holes: points in its location sketch (recipe/hole-wizard).");
+                if (enumName == "swFmRevolution" || enumName == "swFmRevCut") return Revolve(doc, enumName == "swFmRevCut", select, set, name);
+                if (enumName == "swFmCosmeticThread") return CosmeticThread(doc, select, set, name);
                 if (select != null) { var e = Sw.SelectSpec(doc, select); if (e != null) return Result.Fail(e); }
                 def = fm.CreateDefinition(id);
                 if (def == null) return Result.Fail("CreateDefinition(" + enumName + ") returned null: this type is created with an Insert*/Feature* method instead. " +
                     (enumName.IndexOf("Chamfer", StringComparison.OrdinalIgnoreCase) >= 0
                         ? "Chamfer: sw_call target=doc/FeatureManager method=InsertFeatureChamfer select=<edges> args={Options:0, ChamferType:'swChamferAngleDistance', Width:'1mm', Angle:'45deg'}. "
-                        : enumName.IndexOf("CosmeticThread", StringComparison.OrdinalIgnoreCase) >= 0
-                        ? "Cosmetic thread: sw_call target=doc/FeatureManager method=InsertCosmeticThread3 select=<start circular edge> args={Standard:-2, StandardType:'', Size:'', Diameter:'<minor dia>', EndType:0, Depth:'<length>', Note:'M42x1,5-6g'} (EndType 0 blind, 1 up to next, 2 through). "
                         : "Find it with sw_docs_search scope=api and call it with sw_call target=doc/FeatureManager. "));
             }
             var t = ComType(def, null);
@@ -583,6 +583,126 @@ namespace Jeannot
             }
             if (f.GetTypeName2() == "CirPattern" || f.GetTypeName2() == "LPattern") { var ov = Model.PatternOverlap(f); if (ov != null) sb.Append('\n').Append(ov); }
             doc.ClearSelection2(true);
+            return Result.Text(sb.ToString(), err != 0 && !warn);
+        }
+
+        /// Values of sw_feature 'set' for the features built with a dedicated method (revolve, cosmetic thread): known keys only.
+        static string SetKeys(Dictionary<string, object> set, params string[] known)
+        {
+            if (set == null) return null;
+            var bad = set.Keys.Where(k => !known.Contains(k, StringComparer.OrdinalIgnoreCase)).ToList();
+            return bad.Count == 0 ? null : "Unknown set key(s) " + string.Join(", ", bad) + ". This type takes: " + string.Join(", ", known) + ".";
+        }
+        static object SetVal(Dictionary<string, object> set, string key)
+        {
+            if (set == null) return null;
+            var k = set.Keys.FirstOrDefault(x => x.Equals(key, StringComparison.OrdinalIgnoreCase));
+            return k == null ? null : set[k];
+        }
+        static double SetNum(Dictionary<string, object> set, string key, double dflt)
+        {
+            var v = SetVal(set, key); return v == null ? dflt : (double)Convert(v, typeof(double));
+        }
+        static bool SetBool(Dictionary<string, object> set, string key, bool dflt)
+        {
+            var v = SetVal(set, key); return v == null ? dflt : (bool)Convert(v, typeof(bool));
+        }
+        static string Mm(double m) { return (m * 1000).ToString("0.###", CultureInfo.InvariantCulture); }
+
+        /// Revolve boss or cut: FeatureRevolve2 (CreateDefinition does not build revolves). Sketch mark 0; axis mark 4, or else
+        /// the sketch's only centerline.
+        static Result Revolve(ModelDoc2 doc, bool cut, object[] select, Dictionary<string, object> set, string name)
+        {
+            var bad = SetKeys(set, "Angle", "Angle2", "MidPlane", "ReverseDir", "Thin", "Merge");
+            if (bad != null) return Result.Fail(bad + " Angle: '360deg' default; Angle2: second direction; MidPlane: true = Angle split both ways; Thin: wall thickness for a thin revolve.");
+            if (select == null || select.Length == 0)
+                return Result.Fail("Select the sketch: select=[{name:'Croquis1', type:'SKETCH'}]. Axis: the sketch's only centerline, or add an item with mark 4 (centerline, line, edge or axis).");
+            // the axis first: selecting a segment of the sketch after the sketch itself replaces the sketch's selection
+            Func<object, bool> isAxis = x => { var dx = x as Dictionary<string, object>; object mo; return dx != null && dx.TryGetValue("mark", out mo) && (System.Convert.ToInt32(mo) == 4 || System.Convert.ToInt32(mo) == 16); };
+            var e = Sw.SelectSpec(doc, select.Where(isAxis).Concat(select.Where(x => !isAxis(x))).ToArray()); if (e != null) return Result.Fail(e);
+            var sm = (SelectionMgr)doc.SelectionManager;
+            Sketch sk = null; bool axis = false;
+            for (int i = 1; i <= sm.GetSelectedObjectCount2(-1); i++)
+            {
+                int mk = sm.GetSelectedObjectMark(i);
+                if (mk == 4 || mk == 16) { axis = true; continue; }
+                var o = sm.GetSelectedObject6(i, -1);
+                var f0 = o as Feature;
+                if (sk == null && f0 != null) sk = f0.GetSpecificFeature2() as Sketch;
+                if (sk == null) sk = o as Sketch;
+            }
+            if (sk == null) return Result.Fail("No sketch among the selections (mark 0): {name:'Croquis1', type:'SKETCH'}.");
+            string axisText = "the selected axis";
+            if (!axis)
+            {
+                var cl = ((object[])sk.GetSketchSegments() ?? new object[0]).OfType<SketchSegment>()
+                    .Where(x => x.ConstructionGeometry && x.GetType() == (int)swSketchSegments_e.swSketchLINE).ToList();
+                if (cl.Count != 1)
+                    return Result.Fail(cl.Count == 0
+                        ? "No axis: draw a centerline in the sketch (a construction line) or select an axis, line or edge with mark 4."
+                        : cl.Count + " centerlines in the sketch: select the axis with mark 4, e.g. {type:'EXTSKETCHSEGMENT', at:[x,y,z], mark:4} (a point on it, model coordinates).");
+                if (!cl[0].Select4(true, Sw.Data(doc, 4))) return Result.Fail("Could not select the sketch centerline as the axis: select it with mark 4.");
+                axisText = "the sketch centerline";
+            }
+            double angle = SetNum(set, "Angle", 2 * Math.PI), angle2 = SetNum(set, "Angle2", 0), thin = SetNum(set, "Thin", 0);
+            bool mid = SetBool(set, "MidPlane", false);
+            var f = doc.FeatureManager.FeatureRevolve2(angle2 <= 0, true, thin > 0, cut, SetBool(set, "ReverseDir", false), false,
+                mid ? (int)swEndConditions_e.swEndCondMidPlane : (int)swEndConditions_e.swEndCondBlind, (int)swEndConditions_e.swEndCondBlind,
+                angle, angle2, false, false, 0, 0, 0, thin, 0, SetBool(set, "Merge", true), false, true);
+            doc.ClearSelection2(true);
+            // a revolve that fails leaves its sketch open for editing: close it, or the next sw_sketch would draw into it
+            if (f == null && doc.SketchManager.ActiveSketch != null) doc.SketchManager.InsertSketch(true);
+            if (f == null) return Result.Fail("FeatureRevolve2 returned null. The profile must be closed (or Thin given), lie wholly on one side of the axis "
+                + "and the axis must be in the sketch plane; sw_check shows the sketch state. " + (cut ? "A cut needs a body to cut. " : ""));
+            if (!string.IsNullOrEmpty(name)) f.Name = name;
+            bool warn; int err = f.GetErrorCode2(out warn);
+            return Result.Text("created: " + f.Name + " [" + f.GetTypeName2() + "] " + (angle * 180 / Math.PI).ToString("0.###", CultureInfo.InvariantCulture) + " deg"
+                + (angle2 > 0 ? " + " + (angle2 * 180 / Math.PI).ToString("0.###", CultureInfo.InvariantCulture) + " deg" : mid ? " mid-plane" : "")
+                + " about " + axisText + (err != 0 ? (warn ? " WARNING " : " ERROR ") + (swFeatureError_e)err : ""), err != 0 && !warn);
+        }
+
+        /// Cosmetic thread on a circular edge: InsertCosmeticThread3. Reports the diameter of the edge it went on, read back
+        /// from the feature (ICosmeticThreadFeatureData.Edge is null unless AccessSelections is called first).
+        static Result CosmeticThread(ModelDoc2 doc, object[] select, Dictionary<string, object> set, string name)
+        {
+            var bad = SetKeys(set, "Diameter", "Length", "End", "Note");
+            if (bad != null || SetVal(set, "Diameter") == null)
+                return Result.Fail((bad ?? "") + " Cosmetic thread: select=[the circular edge where it starts, e.g. {edge:'circle', diameter:'42mm', near:[x,y,z]}], "
+                    + "set={Diameter:'<minor dia for an external thread, major for a tapped hole>', Length:'25mm' | End:'through'|'next', Note:'M42x1,5-6g'}.");
+            if (select == null || select.Length == 0) return Result.Fail("Select the circular edge where the thread starts.");
+            var e = Sw.SelectSpec(doc, select); if (e != null) return Result.Fail(e);
+            var sm = (SelectionMgr)doc.SelectionManager;
+            var edge = sm.GetSelectedObjectCount2(-1) == 1 ? sm.GetSelectedObject6(1, -1) as Edge : null;
+            var curve = edge == null ? null : edge.GetCurve() as Curve;
+            if (curve == null || !curve.IsCircle()) { doc.ClearSelection2(true); return Result.Fail("Select exactly one circular edge (the thread start)."); }
+            double edgeDia = 2 * ((double[])curve.CircleParams)[6];
+            string end = (SetVal(set, "End") as string ?? "").ToLowerInvariant();
+            int endType = end == "through" ? (int)swCosmeticEndConditions_e.swEndConditionThrough
+                : end == "next" ? (int)swCosmeticEndConditions_e.swEndConditionBlindUptoNext : (int)swCosmeticEndConditions_e.swEndConditionBlind;
+            double len = SetNum(set, "Length", 0);
+            if (endType == (int)swCosmeticEndConditions_e.swEndConditionBlind && len <= 0)
+            { doc.ClearSelection2(true); return Result.Fail("Give Length (blind) or End:'through'|'next'."); }
+            double dia = SetNum(set, "Diameter", 0);
+            string note = SetVal(set, "Note") as string ?? "";
+            var f = doc.FeatureManager.InsertCosmeticThread3((int)swCosmeticStandardType_e.swStandardType_StandardNone, "", "", dia, endType, len, note);
+            doc.ClearSelection2(true);
+            if (f == null) return Result.Fail("InsertCosmeticThread3 returned null: the edge must be the circular edge of a cylindrical face or hole.");
+            if (!string.IsNullOrEmpty(name)) f.Name = name;
+            var sb = new StringBuilder("created: " + f.Name + " [" + f.GetTypeName2() + "] Ø" + Mm(dia) + (note != "" ? " note '" + note + "'" : "")
+                + (endType == (int)swCosmeticEndConditions_e.swEndConditionBlind ? " length " + Mm(len) : " " + end) + "\nstarts on the Ø" + Mm(edgeDia) + " edge");
+            try
+            {
+                var cd = (CosmeticThreadFeatureData)f.GetDefinition();
+                cd.AccessSelections(doc, null);
+                var ce = cd.Edge; var cc = ce == null ? null : ce.GetCurve() as Curve;
+                if (cc != null && cc.IsCircle() && Math.Abs(2 * ((double[])cc.CircleParams)[6] - edgeDia) > 1e-6)
+                    sb.Append(" (the feature reads Ø" + Mm(2 * ((double[])cc.CircleParams)[6]) + ")");
+                cd.ReleaseSelectionAccess();
+            }
+            catch { }
+            if (Math.Abs(dia - edgeDia) > edgeDia * 0.2) sb.Append("\nNOTE the thread diameter is far from the edge's: check the edge (sw_view) or the diameter.");
+            bool warn; int err = f.GetErrorCode2(out warn);
+            if (err != 0) sb.Append(warn ? " WARNING " : " ERROR ").Append((swFeatureError_e)err);
             return Result.Text(sb.ToString(), err != 0 && !warn);
         }
 

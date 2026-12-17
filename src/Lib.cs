@@ -338,6 +338,10 @@ namespace Jeannot
                         .Select(x => x is string ? (double)Reflect.Convert(x, typeof(double)) : Convert.ToDouble(x, CultureInfo.InvariantCulture) * um).ToArray();
                     var hit = PickAt(doc, type, p[0], p[1], p[2]);
                     ok = hit != null ? (SelectFaceAtPoint(doc, hit as Face2, p, mark) || Select(doc, hit, true, mark)) : SelAt(doc, type, p[0], p[1], p[2], true, mark);
+                    // a sketch entity outside sketch edit is EXTSKETCHSEGMENT / EXTSKETCHPOINT for SelectByID2
+                    if (!ok && (type == "SKETCHSEGMENT" || type == "SKETCHPOINT")) ok = SelAt(doc, "EXT" + type, p[0], p[1], p[2], true, mark);
+                    // selection by point reads the graphics: right after a sketch closes they may not be drawn yet
+                    if (!ok && hit == null) { doc.GraphicsRedraw2(); ok = SelAt(doc, type, p[0], p[1], p[2], true, mark); }
                 }
                 else if (d.TryGetValue("name", out o))
                 {
