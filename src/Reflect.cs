@@ -574,6 +574,14 @@ namespace Jeannot
             bool warn; int err = f.GetErrorCode2(out warn);
             sb.Append(existing != null ? "modified: " : "created: ").Append(f.Name).Append(" [").Append(f.GetTypeName2()).Append("]")
               .Append(err != 0 ? (warn ? " WARNING " : " ERROR ") + (swFeatureError_e)err : "");
+            var cpd = f.GetDefinition() as CircularPatternFeatureData;
+            if (cpd != null && cpd.TotalInstances > 1)
+            {
+                double tot = cpd.Spacing * 180 / Math.PI, step = cpd.EqualSpacing ? (Math.Abs(tot - 360) < 1e-6 ? tot / cpd.TotalInstances : tot / (cpd.TotalInstances - 1)) : tot;
+                sb.Append("\npattern: ").Append(cpd.TotalInstances).Append(" instances ").Append(step.ToString("0.###", CultureInfo.InvariantCulture)).Append(" deg apart")
+                  .Append(cpd.EqualSpacing ? " (EqualSpacing: Spacing " + tot.ToString("0.###", CultureInfo.InvariantCulture) + " deg is the total angle)" : "");
+            }
+            if (f.GetTypeName2() == "CirPattern" || f.GetTypeName2() == "LPattern") { var ov = Model.PatternOverlap(f); if (ov != null) sb.Append('\n').Append(ov); }
             doc.ClearSelection2(true);
             return Result.Text(sb.ToString(), err != 0 && !warn);
         }

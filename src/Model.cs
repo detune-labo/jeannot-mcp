@@ -674,6 +674,64 @@ namespace Jeannot
         }
 
         // ------------------------------------------------------------------ sw_check
+        /// A feature pattern whose instances run into each other (8 holes with EqualSpacing and Spacing=45deg, read as the total
+        /// angle, end up 6.4 deg apart): the instances sit closer than the seed's size along the line between them, AND the
+        /// pattern does not have seed faces x (instances - 1) faces (overlapping cuts split or merge faces). Both, so a pattern
+        /// that merely cuts through other features is not reported. Null when fine or not readable.
+        internal static string PatternOverlap(Feature f)
+        {
+            try
+            {
+                var def = f.GetDefinition();
+                var cp = def as CircularPatternFeatureData; var lp = def as LinearPatternFeatureData;
+                if (cp == null && lp == null) return null;
+                int n = cp != null ? cp.TotalInstances : lp.D1TotalInstances * Math.Max(1, lp.D2TotalInstances);
+                int skipped = cp != null ? cp.GetSkippedItemCount() : lp.GetSkippedItemCount();
+                var seeds = (cp != null ? cp.PatternFeatureArray : lp.PatternFeatureArray) as object[];
+                if (n < 2 || seeds == null || seeds.Length == 0) return null;
+                double[] lo = { double.MaxValue, double.MaxValue, double.MaxValue }, hi = { double.MinValue, double.MinValue, double.MinValue };
+                int seedFaces = 0;
+                foreach (Feature s in seeds.OfType<Feature>())
+                    foreach (Face2 fc in ((object[])s.GetFaces() ?? new object[0]).OfType<Face2>())
+                    {
+                        seedFaces++;
+                        var b = fc.GetBox() as double[]; if (b == null) continue;
+                        for (int k = 0; k < 3; k++) { lo[k] = Math.Min(lo[k], b[k]); hi[k] = Math.Max(hi[k], b[k + 3]); }
+                    }
+                if (seedFaces == 0 || lo[0] > hi[0]) return null;
+                if (f.GetFaceCount() == seedFaces * (n - 1 - skipped)) return null;
+                var c = new[] { (lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2 };
+                var h = new[] { (hi[0] - lo[0]) / 2, (hi[1] - lo[1]) / 2, (hi[2] - lo[2]) / 2 };
+                var pts = new List<double[]>();
+                for (int i = 0; i < n; i++)
+                {
+                    var tr = cp != null ? cp.GetTransform(i) : lp.GetTransform(i);
+                    var a = tr == null ? null : tr.ArrayData as double[];
+                    if (a == null || a.Length < 12) { if (i == 0) pts.Add(c); continue; }
+                    pts.Add(new[] { c[0] * a[0] + c[1] * a[3] + c[2] * a[6] + a[9], c[0] * a[1] + c[1] * a[4] + c[2] * a[7] + a[10], c[0] * a[2] + c[1] * a[5] + c[2] * a[8] + a[11] });
+                }
+                double worst = double.MaxValue, need = 0;
+                for (int i = 0; i < pts.Count; i++)
+                    for (int j = i + 1; j < pts.Count; j++)
+                    {
+                        var u = new[] { pts[j][0] - pts[i][0], pts[j][1] - pts[i][1], pts[j][2] - pts[i][2] };
+                        double d = Math.Sqrt(u[0] * u[0] + u[1] * u[1] + u[2] * u[2]);
+                        double width = d < 1e-9 ? 2 * Math.Max(h[0], Math.Max(h[1], h[2])) : 2 * (Math.Abs(u[0]) * h[0] + Math.Abs(u[1]) * h[1] + Math.Abs(u[2]) * h[2]) / d;
+                        if (d < width * 0.98 && d < worst) { worst = d; need = width; }
+                    }
+                if (worst == double.MaxValue) return null;
+                var sbw = new StringBuilder("warning: ").Append(f.Name).Append(" [").Append(f.GetTypeName2()).Append("] instances overlap: ")
+                    .Append(n).Append(" instances, nearest two ").Append((worst * 1000).ToString("0.##", CultureInfo.InvariantCulture))
+                    .Append(" mm apart, the seed is ").Append((need * 1000).ToString("0.##", CultureInfo.InvariantCulture)).Append(" mm wide that way");
+                if (cp != null)
+                    sbw.Append(cp.EqualSpacing
+                        ? "; with EqualSpacing, Spacing is the TOTAL angle (" + (cp.Spacing * 180 / Math.PI).ToString("0.##", CultureInfo.InvariantCulture) + " deg now; 360deg for a full circle)"
+                        : "; Spacing is the angle between instances (" + (cp.Spacing * 180 / Math.PI).ToString("0.##", CultureInfo.InvariantCulture) + " deg now)");
+                return sbw.ToString();
+            }
+            catch { return null; }
+        }
+
         public static Result Check(bool unfold, bool interference, int limit = 0)
         {
             var doc = Conn.Doc;
@@ -706,6 +764,7 @@ namespace Jeannot
                 bool warn; int code = f.GetErrorCode2(out warn);
                 if (code != 0) sb.Append(warn ? "warning: " : "ERROR: ").Append(f.Name).Append(" [").Append(f.GetTypeName2()).Append("] ").Append((swFeatureError_e)code).Append('\n');
                 var t = f.GetTypeName2();
+                if (t == "CirPattern" || t == "LPattern") { var ov = PatternOverlap(f); if (ov != null) sb.Append(ov).Append('\n'); }
                 if ((t == "ProfileFeature" || t == "3DProfileFeature") && type != (int)swDocumentTypes_e.swDocDRAWING)
                 {
                     var sk = f.GetSpecificFeature2() as Sketch;
