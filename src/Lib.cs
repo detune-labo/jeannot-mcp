@@ -286,6 +286,30 @@ namespace Jeannot
         /// JSON selection list used by sw_feature / sw_call / sw_sketch:
         ///   {"name":"Sketch1","type":"SKETCH"} · {"type":"FACE","at":["10mm",0,"5mm"]} · {"ref":"$edge"} · {"origin":true}
         ///   optional "mark" (int) on each item. Returns an error message or null.
+        /// A planar face selected WITH its pick point, by a ray that lands on p: Entity.Select4 keeps no point, and features that
+        /// use it (Hole Wizard puts the hole there) failed or went to an arbitrary place. False: not a planar face, or the ray
+        /// did not land on p (the caller then selects the entity without a point).
+        static bool SelectFaceAtPoint(ModelDoc2 doc, Face2 face, double[] p, int mark)
+        {
+            if (face == null) return false;
+            try
+            {
+                var n = face.Normal as double[];
+                if (n == null || n.Length < 3 || Math.Abs(n[0]) + Math.Abs(n[1]) + Math.Abs(n[2]) < 1e-9) return false;
+                var sm = (SelectionMgr)doc.SelectionManager;
+                int before = sm.GetSelectedObjectCount2(-1);
+                const double up = 0.001;
+                if (!doc.Extension.SelectByRay(p[0] + n[0] * up, p[1] + n[1] * up, p[2] + n[2] * up, -n[0], -n[1], -n[2], 0.0001,
+                                               (int)swSelectType_e.swSelFACES, true, mark, 0)) return false;
+                int now = sm.GetSelectedObjectCount2(-1);
+                var q = sm.GetSelectionPoint2(now, -1) as double[];
+                bool there = now > before && q != null && Math.Abs(q[0] - p[0]) + Math.Abs(q[1] - p[1]) + Math.Abs(q[2] - p[2]) < 1e-5;
+                if (!there && now > before) sm.DeSelect2(now, -1);
+                return there;
+            }
+            catch { return false; }
+        }
+
         public static string SelectSpec(ModelDoc2 doc, object[] spec, bool append = false)
         {
             if (!append) doc.ClearSelection2(true);
@@ -313,7 +337,7 @@ namespace Jeannot
                     var p = ((System.Collections.IEnumerable)o).Cast<object>()
                         .Select(x => x is string ? (double)Reflect.Convert(x, typeof(double)) : Convert.ToDouble(x, CultureInfo.InvariantCulture) * um).ToArray();
                     var hit = PickAt(doc, type, p[0], p[1], p[2]);
-                    ok = hit != null ? Select(doc, hit, true, mark) : SelAt(doc, type, p[0], p[1], p[2], true, mark);
+                    ok = hit != null ? (SelectFaceAtPoint(doc, hit as Face2, p, mark) || Select(doc, hit, true, mark)) : SelAt(doc, type, p[0], p[1], p[2], true, mark);
                 }
                 else if (d.TryGetValue("name", out o))
                 {

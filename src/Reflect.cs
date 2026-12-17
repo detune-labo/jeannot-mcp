@@ -524,6 +524,11 @@ namespace Jeannot
                 var enumName = type.StartsWith("sw") ? type : "swFm" + type;
                 int id;
                 try { id = EnumValue(enumName); } catch { return Result.Fail("Unknown feature type " + enumName + ". List: sw_api_reflect name=swFeatureNameID_e filter=<word>"); }
+                if (enumName == "swFmHoleWzd" && !(select ?? new object[0]).OfType<Dictionary<string, object>>().Any(s => s.ContainsKey("at")))
+                    return Result.Fail("Hole Wizard puts the hole where the face is picked: select it at the hole centre, "
+                        + "select=[{type:'FACE', at:[x,y,z]}] with the point on the face (model coordinates, see sw_status for the axes). "
+                        + "A face chosen by shape has no pick point (on a ring face it falls in the bore and CreateFeature returns null). "
+                        + "More holes: points in its location sketch (recipe/hole-wizard).");
                 if (select != null) { var e = Sw.SelectSpec(doc, select); if (e != null) return Result.Fail(e); }
                 def = fm.CreateDefinition(id);
                 if (def == null) return Result.Fail("CreateDefinition(" + enumName + ") returned null: this type is created with an Insert*/Feature* method instead. " +
@@ -561,7 +566,9 @@ namespace Jeannot
             else
             {
                 f = (Feature)fm.CreateFeature(def);
-                if (f == null) return Result.Fail(sb + "CreateFeature returned null. Check the selections (sw_selection) and required properties (sw_docs_search the *FeatureData interface).");
+                if (f == null) return Result.Fail(sb + "CreateFeature returned null. " + (t != null && t.Name.Contains("WizardHole")
+                    ? "Hole Wizard: the picked point must lie on the face (not in a bore or off the part; check the axes with sw_status) and the size must exist for that standard and type (recipe/hole-wizard)."
+                    : "Check the selections (sw_selection) and required properties (sw_docs_search the *FeatureData interface)."));
             }
             if (!string.IsNullOrEmpty(name)) f.Name = name;
             bool warn; int err = f.GetErrorCode2(out warn);
