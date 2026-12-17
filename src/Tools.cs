@@ -149,6 +149,9 @@ namespace Jeannot
         static void AddDialogs(Result r, DialogGuard guard)
         {
             if (guard == null || r == null) return;
+            // stop the guard first: it may still be confirming that a dialog it answered closed (the call returned as soon as it
+            // did), and its "pressed" line came after the result was made (integration test, 17/12)
+            guard.Dispose();
             var rep = guard.Report;
             if (rep.Length > 0) r.Texts.Add(string.Join("\n", rep));
         }

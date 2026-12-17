@@ -49,7 +49,7 @@ function Tool($name, $json) {
 }
 function Check($label, $ok, $detail) { if ($ok) { "PASS $label" } else { "FAIL $label`n$detail"; $script:fail++ } }
 $examples = @(Get-ChildItem (Join-Path $PSScriptRoot "..\examples") -Filter *.jsonl)
-$sections = 12 + $examples.Count
+$sections = 13 + $examples.Count
 $section = 0
 function Section($title) {
     $script:section++
@@ -508,6 +508,50 @@ if (-not $lp.HasExited) { $lp.Kill() }
 $before = [JtDlg]::Count($swPid)
 $o = Tool "sw_run" '{"code":"System.Threading.Thread.Sleep(4500); P(\"waited\");"}'
 Check "a dialog left open is answered by the next call, and really closed" ($before -ge 1 -and $o -match "pressed" -and [JtDlg]::Count($swPid) -eq 0) ("dialogs before: $before, after: " + [JtDlg]::Count($swPid) + "`n" + $o)
+
+Section "turned part: revolve, groove, cosmetic thread, Hole Wizard at a point, overlapping pattern, sketch left open"
+Tool "sw_file" '{"action":"new","kind":"part","units":"mm"}' | Out-Null
+$o = Tool "sw_sketch" '{"plane":"front","units":"mm","name":"Perfil","entities":[{"id":"ax","cline":[0,0,60,0]},{"id":"a","line":[0,0,0,10]},{"id":"b","line":[0,10,30,10]},{"id":"c","line":[30,10,30,15]},{"id":"d","line":[30,15,60,15]},{"id":"e","line":[60,15,60,0]},{"id":"f","line":[60,0,0,0]}],"relations":[["coincident","ax.start","origin"],["horizontal","ax"],["vertical","a"],["horizontal","b"],["vertical","c"],["horizontal","d"],["vertical","e"],["collinear","f","ax"]],"dims":[{"of":["a"],"value":10},{"of":["b"],"value":30},{"of":["e"],"value":15},{"of":["d"],"value":30}]}'
+# model points from sketch coordinates, whatever the template's orientation (sw_sketch says where the sketch axes point)
+$ax = [regex]::Match($o, "sketch X = model ([+-])([XYZ]), sketch Y = model ([+-])([XYZ])")
+Check "profile fully defined, sketch axes reported" ($o -match "Perfil: FullyConstrained" -and $ax.Success) $o
+function Pt($sx, $sy) {
+    $p = @{ X = 0.0; Y = 0.0; Z = 0.0 }
+    $p[$ax.Groups[2].Value] += [double]("$($ax.Groups[1].Value)1") * $sx
+    $p[$ax.Groups[4].Value] += [double]("$($ax.Groups[3].Value)1") * $sy
+    return $p
+}
+function PtJson($p) { [string]::Format([Globalization.CultureInfo]::InvariantCulture, '["{0}mm","{1}mm","{2}mm"]', $p.X, $p.Y, $p.Z) }
+$o = Tool "sw_feature" '{"type":"swFmRevolution","select":[{"name":"Perfil","type":"SKETCH"}]}'
+Check "revolve about the sketch's only centerline" ($LASTEXITCODE -eq 0 -and $o -match "\[Revolution\] 360 deg about the sketch centerline") $o
+$o = Tool "sw_measure" "{}"
+Check "revolved volume 30630.5 mm3" ($o -match "30630\.5") $o
+$o = Tool "sw_feature" ('{"type":"swFmCosmeticThread","select":[{"type":"EDGE","at":' + (PtJson (Pt 0 10)) + '}],"set":{"Diameter":"17.3mm","Length":"15mm","Note":"M20x2,5-6g"}}')
+Check "cosmetic thread: callout kept, the edge it starts on is reported" ($LASTEXITCODE -eq 0 -and $o -match "\[CosmeticThread\] .17\.3 note 'M20x2,5-6g'" -and $o -match "starts on the .20 edge") $o
+Tool "sw_sketch" '{"plane":"front","units":"mm","name":"Ranura","entities":[{"id":"ax","cline":[0,0,80,0]},{"id":"r","rect":[40,13,44,15]}],"relations":[["coincident","ax.start","origin"],["horizontal","ax"]],"dims":[{"of":["r.left"],"value":2},{"of":["r.top"],"value":4},{"of":["origin","r.left"],"value":40,"dir":"h"},{"of":["origin","r.top"],"value":15,"dir":"v"},{"of":["ax"],"value":80}]}' | Out-Null
+# the axis picked by a point on the groove sketch's own centerline (past the end of the profile's, which lies under it)
+$o = Tool "sw_feature" ('{"type":"swFmRevCut","select":[{"name":"Ranura","type":"SKETCH"},{"type":"SKETCHSEGMENT","at":' + (PtJson (Pt 70 0)) + ',"mark":4}]}')
+$v = Tool "sw_measure" "{}"
+Check "revolve cut about an axis picked by point: the groove's volume" ($LASTEXITCODE -eq 0 -and $o -match "\[RevCut\] 360 deg about the selected axis" -and $v -match "29926\.8") ($o + "`n" + $v)
+$hp = Pt 60 8
+$o = Tool "sw_feature" ('{"type":"swFmHoleWzd","select":[{"type":"FACE","at":' + (PtJson $hp) + '}],"calls":[{"method":"InitializeHole","args":[2,8,144,"M5",1]}],"name":"H5"}')
+$loc = Tool "sw_run" '{"code":"var s=(Sketch)((Feature)Sw.Feature(doc,\"H5\").GetFirstSubFeature()).GetSpecificFeature2(); var t=(MathTransform)s.ModelToSketchTransform.Inverse(); var mu=(MathUtility)swApp.GetMathUtility(); foreach(SketchPoint p in (object[])s.GetSketchPoints2()){ var a=(double[])((MathPoint)((MathPoint)mu.CreatePoint(new double[]{p.X,p.Y,p.Z})).MultiplyTransform(t)).ArrayData; P(\"at \"+string.Join(\";\",a.Select(x=>Math.Round(x*1000,3).ToString(System.Globalization.CultureInfo.InvariantCulture)))); }"}'
+$want = [string]::Format([Globalization.CultureInfo]::InvariantCulture, "at {0};{1};{2}", $hp.X, $hp.Y, $hp.Z)
+Check "Hole Wizard: the hole is where the face was picked" ($o -match "created: H5 \[HoleWzd\]" -and $loc.Contains($want)) ($o + "`n" + $loc + "`nwanted: " + $want)
+$o = Tool "sw_feature" '{"type":"swFmCirPattern","select":[{"name":"H5","type":"BODYFEATURE","mark":4},{"face":"cylinder","diameter":"30mm","largest":true,"mark":1}],"set":{"TotalInstances":8,"Spacing":"45deg","EqualSpacing":true},"name":"P8"}'
+Check "pattern: Spacing read as the total angle, the overlap reported at once" ($o -match "pattern: 8 instances 6\.429 deg apart" -and $o -match "warning: P8 \[CirPattern\] instances overlap") $o
+$o = Tool "sw_check" "{}"
+Check "sw_check reports the overlapping pattern" ($o -match "P8 \[CirPattern\] instances overlap") $o
+Tool "sw_feature" '{"modify":"P8","set":{"TotalInstances":4,"Spacing":"360deg"}}' | Out-Null
+$o = Tool "sw_check" "{}"
+Check "a pattern whose instances do not touch is not reported" ($o -notmatch "overlap") $o
+$o = Tool "sw_sketch" '{"plane":"top","units":"mm","entities":[{"id":"c","circle":[0,0,5]}],"relations":[["coincident","c.center","$none"]]}'
+Check "a sketch that fails half-way is deleted" ($LASTEXITCODE -ne 0 -and $o -match "was deleted") $o
+Tool "sw_sketch" '{"plane":"top","units":"mm","entities":[{"id":"c","circle":[0,0,5]}],"close":false}' | Out-Null
+$o = Tool "sw_sketch" '{"plane":"top","units":"mm","entities":[{"id":"c","circle":[0,0,6]}]}'
+Check "a sketch still open is not drawn into by a call for a new one" ($LASTEXITCODE -ne 0 -and $o -match "is still open") $o
+Tool "sw_sketch" "{}" | Out-Null
+Tool "sw_file" '{"action":"close","discard":true}' | Out-Null
 
 Section "add-in catalogue"
 # Built-in add-ins registered under HKLM\SOFTWARE\SolidWorks\Applications (Routing, Utilities) must be listed; translators must not.

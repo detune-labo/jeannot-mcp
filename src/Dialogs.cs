@@ -40,7 +40,7 @@ namespace Jeannot
         public void Dispose()
         {
             stop = true;
-            if (thread != null) thread.Join(2000);
+            if (thread != null) thread.Join(4000);   // an answer in progress waits up to 1.5 s per way of pressing for the dialog to close
         }
 
         /// Lines to append to the tool result (empty when no dialog appeared).
