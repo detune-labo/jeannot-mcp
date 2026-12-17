@@ -308,14 +308,23 @@ namespace Jeannot
                 var to = Str(a, "to");
                 if (string.IsNullOrEmpty(to)) return Result.Fail("views move needs to: a standard view ('front', 'top', 'right'…) or the annotation view's number from action views.");
                 int n;
+                // several annotation views can look the same way (turned about it): a drawing view takes the annotations of one
+                // of them only (verified 17/12: datum A and flatness, moved by direction into the first one, never reached the
+                // section, which took the 16 of the other): by name, the one holding most annotations
+                var same = avs.Where(av => string.Equals(std(av), to, StringComparison.OrdinalIgnoreCase)).ToList();
                 AnnotationView target = int.TryParse(to, out n) && n >= 1 && n <= avs.Count ? avs[n - 1]
-                    : avs.FirstOrDefault(av => string.Equals(std(av), to, StringComparison.OrdinalIgnoreCase));
+                    : same.OrderByDescending(av => anns(av).Count).FirstOrDefault();
+                if (same.Count > 1 && !(int.TryParse(to, out n)))
+                    sb.Append("annotation views " + string.Join(" and ", same.Select(av => (avs.IndexOf(av) + 1).ToString())) + " all look as '" + to
+                        + "': into view " + (avs.IndexOf(target) + 1) + ", the one with most annotations (a drawing view takes those of one only)\n");
                 if (target == null) return Result.Fail("no annotation view looks as '" + to + "' does: see action views (the part's annotation views and where they look).");
                 var picked = new List<Annotation>(); var missing = new List<string>();
                 var all = avs.Where(av => av != target).SelectMany(anns).ToList();
                 foreach (var m in move)
                 {
-                    var hit = all.Where(an =>
+                    // an exact name wins: 'Elemento de detalle1' must not also take 'Elemento de detalle12' by its text
+                    var exact = all.Where(an => string.Equals(an.GetName(), m, StringComparison.OrdinalIgnoreCase)).ToList();
+                    var hit = exact.Count > 0 ? exact : all.Where(an =>
                     {
                         var dt = an.GetSpecificAnnotation() as DatumTag;
                         if (dt != null && string.Equals(dt.GetLabel(), m, StringComparison.OrdinalIgnoreCase)) return true;
@@ -353,6 +362,13 @@ namespace Jeannot
                 sb.Append("annotation view " + k + ": looks along " + AxisName(r[2], r[5], r[8]) + (std(av) == null ? "" : " = '" + std(av) + "' view")
                     + ", " + list.Count + " DimXpert annotation(s)" + (av.IsShown() ? "" : ", hidden") + "\n");
                 foreach (var an in list) sb.Append("  " + AnnoId(an, um) + "\n");
+            }
+            var dup = avs.Where(av => anns(av).Count > 0).GroupBy(av => { var r = (double[])av.GetViewRotation(); return AxisName(r[2], r[5], r[8]); }).Where(g => g.Count() > 1).ToList();
+            foreach (var g in dup)
+            {
+                var main = g.OrderByDescending(av => anns(av).Count).First();
+                sb.Append("WARNING annotation views " + string.Join(" and ", g.Select(av => (avs.IndexOf(av) + 1).ToString())) + " both look along " + g.Key
+                    + " (turned about it): a drawing view takes the annotations of only one of them. Gather them into one: move=[…] to='" + (avs.IndexOf(main) + 1) + "'.\n");
             }
             sb.Append("A drawing view takes DimXpert annotations only from the annotation view that looks as it does (a section: as its parent).");
             return Result.Text(sb.ToString());

@@ -718,19 +718,33 @@ namespace Jeannot
                 sb.Append("dims filter: kept " + string.Join(", ", added.Select(x => F(Val(x.D)))) + ", removed " + removed
                     + (missing.Count > 0 ? "; NOT found: " + string.Join(", ", missing.Select(F)) : "") + "\n");
             }
+            else if (source == "model" && added.Count > 0)
+            {
+                // all the dimensions marked for drawings came: say which and from where, so the unwanted ones can go
+                // (an agent wanting one PCD got 9 profile radii and no way to tell them apart)
+                var bySrc = added.GroupBy(x => { var fn = x.D.GetDimension2(0).FullName ?? ""; var parts = fn.Split('@'); return parts.Length > 1 ? parts[1] : "?"; }).ToList();
+                sb.Append("from the model: " + added.Count + " dimension(s), all those marked for drawings:\n");
+                foreach (var g in bySrc)
+                    foreach (var gv in g.GroupBy(x => x.V.Name))
+                        sb.Append("  " + g.Key + " -> '" + gv.Key + "': " + string.Join(", ", gv.Select(x => F(Val(x.D)))) + "\n");
+                sb.Append("  to remove one: action=edit do=delete dim=<value> (view=<name> if several); to bring only some, pass dims:[values] in this call\n");
+            }
             if (Bool(a, "basic", false) && added.Count > 0)
             {
                 foreach (var x in added) x.D.GetDimension2(0).Tolerance.Type = (int)swTolType_e.swTolBASIC;
                 sb.Append("basic: " + string.Join(", ", added.Select(x => F(Val(x.D)))) + "\n");
             }
             // a diameter on a cosmetic thread shows the thread's callout (M42x1,5-6g), not Ø42 ± tolerance
+            // every diameter of these views, not only the ones just imported: an agent saw the Ø42 back as 42±0.25 after a
+            // second pass (not reproduced 17/12); any later import puts the callout back
             if (Bool(a, "threads", true))
-                foreach (var x in added)
+                foreach (var x in views.SelectMany(v => Dims(v).Select(d => new { V = v, D = d })))
                 {
                     var m = x.V.ReferencedDocument as ModelDoc2;
                     var callout = m == null ? null : ThreadCallout(m, Val(x.D));
                     if (callout == null) continue;
                     string prefix = x.D.GetText((int)swDimensionTextParts_e.swDimensionTextPrefix) ?? "";
+                    if (prefix == callout) continue;   // already shown: SetText(All, …) is read back as the prefix
                     if (prefix.IndexOf("DIAM", StringComparison.OrdinalIgnoreCase) < 0 && prefix.IndexOf("Ø", StringComparison.Ordinal) < 0 && x.D.Type2 != (int)swDimensionType_e.swDiameterDimension) continue;
                     x.D.SetText((int)swDimensionTextParts_e.swDimensionTextAll, callout);
                     sb.Append("thread: the Ø" + F(Val(x.D)) + " in '" + x.V.Name + "' shows " + callout + "\n");
@@ -781,13 +795,19 @@ namespace Jeannot
                             if (those.Count > 0)
                             {
                                 foreach (var an in those) sb.Append("    not on the sheet: " + DimXpert.AnnoId(an, mu) + "\n");
-                                if (onSheet(av) && !Bool(a, "hidden_features", false))
+                                // another annotation view looks the same way and its annotations did come: the sheet takes that one only
+                                var twin = avs.FirstOrDefault(o2 => o2 != av && ((object[])o2.Annotations ?? new object[0]).OfType<Annotation>().Any(x => x.IsDimXpert() && namesOnSheet.Contains(x.GetName()))
+                                    && Axis(((double[])o2.GetViewRotation())[2], ((double[])o2.GetViewRotation())[5], ((double[])o2.GetViewRotation())[8]) == Axis(r[2], r[5], r[8]));
+                                if (twin != null)
+                                    sb.Append("    annotation view " + (avs.IndexOf(twin) + 1) + " looks the same way and its annotations did come: a drawing view takes those of one only. "
+                                        + "Move these there in the part: sw_dimxpert action=views move=[" + string.Join(", ", those.Select(x => "'" + x.GetName() + "'")) + "] to='" + (avs.IndexOf(twin) + 1) + "', then import again\n");
+                                if (twin == null && onSheet(av) && !Bool(a, "hidden_features", false))
                                     // verified 15/12 (flange, a hub split by a thread undercut): SOLIDWORKS classes some features in
                                     // plain view as hidden and leaves their annotations out; IncludeHiddenFeatureItems brings them
                                     sb.Append("    a view on this sheet looks this way, so SOLIDWORKS may have classed them as hidden features (it does so with\n"
                                         + "    faces in plain view, e.g. a hub split by a groove): import again with hidden_features:true, then check with\n"
                                         + "    sw_view and delete (edit do=delete) the ones on geometry the view really does not show\n");
-                                if (usedStd != null && those.Count > 0)
+                                if (twin == null && usedStd != null && those.Count > 0)
                                 {
                                     sb.Append("    or move them in the part to a view this sheet uses: sw_dimxpert action=views move=["
                                         + string.Join(", ", those.Select(x => "'" + x.GetName() + "'")) + "] to='" + usedStd + "', then import again\n");
