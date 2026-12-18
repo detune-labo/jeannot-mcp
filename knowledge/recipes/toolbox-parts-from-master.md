@@ -10,7 +10,7 @@ So, with or without the add-in, a part of a given size is made from its master, 
 
 ## Where
 - `swApp.GetUserPreferenceStringValue((int)swUserPreferenceStringValue_e.swHoleWizardToolBoxFolder)` gives the language
-  folder of the Toolbox data, e.g. `C:\SOLIDWORKS Data (2)\lang\english` (the data folder name varies between installations).
+  folder of the Toolbox data, e.g. `C:\SOLIDWORKS Data\lang\english` (the data folder name varies between installations).
 - Size tables: `swbrowser.sldedb` (SQLite) in that language folder: query the size rows of the part for the parameter values.
 - Masters: two levels up, `<data folder>\browser\<standard>\<category>\...\*.sldprt`.
 
