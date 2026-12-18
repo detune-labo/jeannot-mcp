@@ -30,3 +30,8 @@ workspace copy per type, master never saved, rebuild check, optional insertion i
 ## Traps
 - **Never save the master.** Open it read-only.
 - Some masters are driven by equations: check the equations first.
+- **A size that does not rebuild (`SKETCH NoSolution` in the head sketch, box still at the master's default size)
+  while the same make worked before:** seen 17/12 after a long SOLIDWORKS session, on ISO 4014: even 36 -> 30 across
+  flats failed, by hand too, and the equation-driven dimensions kept their old values. Restarting SOLIDWORKS cleared it
+  (integration 174/174 again). Before suspecting the master or the tool, close the documents and ask the user to restart
+  SOLIDWORKS.
