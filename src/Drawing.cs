@@ -1603,15 +1603,40 @@ namespace Jeannot
             if (!File.Exists(tpl)) return Result.Fail("BOM template not found: " + tpl + " (kind=standard|material|weight|vendor…, or template=<path>)");
             var size = SheetSize(dwg);
             var at = Point(a, "at");
-            // without at: the top right corner of the table at the sheet's top right, inside the border
-            double x = at != null ? at[0] : size[0] - 10, y = at != null ? at[1] : size[1] - 10;
-            var bom = v.InsertBomTable4(false, x / 1000, y / 1000, (int)swBOMConfigurationAnchorType_e.swBOMConfigurationAnchor_TopRight,
+            var sb = new StringBuilder();
+            // one parts list: a second call replaced nothing and put a second table over the views (regression 17/12)
+            int replaced = 0;
+            foreach (var old in Sw.Features(doc).Where(f => f.GetTypeName2() == "BomFeat").ToList())
+            {
+                doc.ClearSelection2(true);
+                if (old.Select2(false, 0) && doc.Extension.DeleteSelection2(0)) replaced++;
+            }
+            doc.ClearSelection2(true);
+            if (replaced > 0) sb.Append("replaced the parts list already on the sheet" + (replaced > 1 ? " (" + replaced + " tables)" : "") + "\n");
+            // without at: ISO 7573 / IRAM, on the title block, as wide, header at the bottom and the items numbered upwards;
+            // with at: its top right corner there, header on top
+            var tb = at == null ? TitleBlock(dwg) : null;
+            bool onBlock = tb != null;
+            double x = at != null ? at[0] : onBlock ? tb[1] : size[0] - 10, y = at != null ? at[1] : onBlock ? tb[2] : size[1] - 10;
+            var bom = v.InsertBomTable4(false, x / 1000, y / 1000,
+                onBlock ? (int)swBOMConfigurationAnchorType_e.swBOMConfigurationAnchor_BottomRight : (int)swBOMConfigurationAnchorType_e.swBOMConfigurationAnchor_TopRight,
                 (int)swBomType_e.swBomType_PartsOnly, v.ReferencedConfiguration, tpl, false, (int)swNumberingType_e.swNumberingType_Detailed, false);
             if (bom == null) return Result.Fail("BOM not inserted (template " + Path.GetFileName(tpl) + ")");
             var ta = (TableAnnotation)bom;
             ta.Anchored = false;
-            var sb = new StringBuilder("BOM with " + (ta.RowCount - 1) + " row(s), " + ta.ColumnCount + " column(s), top right at " + F(x) + ", " + F(y) + ":\n");
-            for (int r = 0; r < ta.RowCount && r < 40; r++)
+            if (onBlock) ta.SetHeader((int)swTableHeaderPosition_e.swTableHeader_Bottom, 1);
+            double width = 0, height = 0;
+            for (int c = 0; c < ta.ColumnCount; c++) width += ta.GetColumnWidth(c) * 1000;
+            for (int r = 0; r < ta.RowCount; r++) height += ta.GetRowHeight(r) * 1000;
+            sb.Append("BOM with " + (ta.RowCount - 1) + " row(s), " + ta.ColumnCount + " column(s), "
+                + (onBlock ? "on the title block (bottom right at " + F(x) + ", " + F(y) + "), header at the bottom, items numbered upwards (ISO 7573)"
+                           : "top right at " + F(x) + ", " + F(y)) + ", " + F(width) + " mm wide"
+                + (onBlock && width > tb[1] - tb[0] + 0.5 ? " - WIDER than the title block (" + F(tb[1] - tb[0]) + " mm): narrow the description column" : "")
+                + (at == null && !onBlock ? " (no title block found in the sheet format: placed at the top right)" : "") + ":\n");
+            // as read on the sheet: the header first, then item 1, 2… (with the header at the bottom the table's rows run upwards)
+            var order = Enumerable.Range(0, ta.RowCount).ToList();
+            if (onBlock) order.Reverse();
+            foreach (int r in order.Take(40))
             {
                 var cells = new List<string>();
                 // the template's header cells carry formatting codes (<FONT size=3.5>): report the text as it reads
@@ -1619,8 +1644,53 @@ namespace Jeannot
                     cells.Add(System.Text.RegularExpressions.Regex.Replace(ta.get_DisplayedText(r, c) ?? "", @"</?FONT[^>]*>", "", System.Text.RegularExpressions.RegexOptions.IgnoreCase));
                 sb.Append("  " + string.Join(" | ", cells) + "\n");
             }
+            // the table against the views: a 12-row list grows up to the end view (its section line, drawn outside the
+            // outline, crossed the table): within 3 mm is reported too
+            double tx0 = x - width, tx1 = x, ty0 = onBlock ? y : y - height, ty1 = onBlock ? y + height : y;
+            sb.Append("table: x " + F(tx0) + ".." + F(tx1) + ", y " + F(ty0) + ".." + F(ty1) + "\n");
+            foreach (var w in Views(dwg))
+            {
+                var o = w.GetOutline() as double[];
+                if (o == null) continue;
+                double gx = Math.Max(o[0] * 1000 - tx1, tx0 - o[2] * 1000), gy = Math.Max(o[1] * 1000 - ty1, ty0 - o[3] * 1000);
+                double gap = Math.Max(gx, gy);
+                if (gap < 3)
+                    sb.Append("WARNING the parts list " + (gap < 0 ? "overlaps" : "is " + F(gap) + " mm from") + " '" + w.Name + "' (section lines and labels lie outside the view): "
+                        + "move the view (action=move) or give the list at=[x,y] (its top right)\n");
+            }
+            if (ty1 > size[1] - 10) sb.Append("WARNING the parts list goes past the top of the frame\n");
             sb.Append(Overlaps(dwg));
             return Result.Text(sb.ToString().TrimEnd());
+        }
+
+        /// The title block in the sheet format, from its lines: {left, right, top} in sheet mm, or null. Its top is the highest
+        /// horizontal line that ends at the frame's right edge, starts past the middle of the sheet and is in its lower half
+        /// (IRAM / ISO formats: a3 - iso gives 230..410 at 65.2).
+        static double[] TitleBlock(DrawingDoc dwg)
+        {
+            var doc = (ModelDoc2)dwg;
+            var size = SheetSize(dwg);
+            var lines = new List<double[]>();
+            try
+            {
+                dwg.EditTemplate();
+                var sk = doc.SketchManager.ActiveSketch;
+                foreach (var l in ((object[])(sk == null ? null : sk.GetSketchSegments()) ?? new object[0]).OfType<SketchLine>())
+                {
+                    var p = (SketchPoint)l.GetStartPoint2(); var q = (SketchPoint)l.GetEndPoint2();
+                    if (Math.Abs(p.Y - q.Y) < 1e-6) lines.Add(new[] { Math.Min(p.X, q.X) * 1000, Math.Max(p.X, q.X) * 1000, p.Y * 1000 });
+                }
+            }
+            catch { }
+            finally { dwg.EditSheet(); }
+            if (lines.Count == 0) return null;
+            // the frames (outer and inner borders): the longest horizontal lines; the title block ends at one of their right edges
+            var rights = lines.Where(l => l[1] - l[0] > size[0] * 0.8).Select(l => l[1]).Distinct().ToList();
+            var tops = lines.Where(l => rights.Any(r => Math.Abs(l[1] - r) < 0.5) && l[1] - l[0] < size[0] * 0.8 && l[0] > size[0] * 0.4
+                && l[1] - l[0] > 40 && l[2] < size[1] / 2).ToList();
+            if (tops.Count == 0) return null;
+            var top = tops.OrderByDescending(l => l[2]).First();
+            return new[] { top[0], top[1], top[2] };
         }
 
         static Result Balloons(ModelDoc2 doc, DrawingDoc dwg, Dictionary<string, object> a)

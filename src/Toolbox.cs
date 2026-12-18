@@ -225,7 +225,10 @@ namespace Jeannot
                 foreach (var kv in (Dictionary<string, object>)o) choices[kv.Key] = Convert.ToString(kv.Value, Inv);
             string err;
             object cu;
-            bool custom = a.TryGetValue("custom", out cu) && cu is bool && (bool)cu;
+            bool custom = a.TryGetValue("custom", out cu) && (cu is bool ? (bool)cu : string.Equals(Convert.ToString(cu, Inv), "true", StringComparison.OrdinalIgnoreCase));
+            // custom given inside options (an agent did): taken as the parameter, not as a Toolbox choice
+            string cc;
+            if (choices.TryGetValue("custom", out cc)) { custom |= string.Equals(cc, "true", StringComparison.OrdinalIgnoreCase); choices.Remove("custom"); }
             var ev = t.Evaluate(size, choices, false, out err, custom);
             if (ev == null) return Result.Fail(err);
 

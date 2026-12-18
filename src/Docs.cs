@@ -569,7 +569,24 @@ namespace Jeannot
                     }
                     if (on) sb.Append(l).Append('\n');
                 }
-                if (sb.Length > 0) return Trunc(sb.ToString(), max, null);
+                // a section asked for comes whole (guide/usage 1f, about 9000 chars, was cut at 6000 and the agent read the file instead)
+                if (sb.Length > 0) return Trunc(sb.ToString(), Math.Max(max, 20000), null);
+                // not a heading: the list item or paragraph that holds the words (e.g. "parts list" inside 1f), to the next one
+                int hit = Array.FindIndex(lines, l => !l.StartsWith("#") && l.ToLowerInvariant().Contains(s));
+                if (hit >= 0)
+                {
+                    Func<string, bool> itemStart = l => l.StartsWith("#") || System.Text.RegularExpressions.Regex.IsMatch(l, @"^(\d+[.)]|[-*]) ");
+                    int from = hit; while (from > 0 && !itemStart(lines[from]) && lines[from].Trim() != "") from--;
+                    var part = new StringBuilder();
+                    string heading = lines.Take(from + 1).LastOrDefault(l => l.StartsWith("#"));
+                    if (heading != null && heading != lines[from]) part.Append("(in: " + heading.TrimStart('#', ' ') + ")\n");
+                    for (int i = from; i < lines.Length; i++)
+                    {
+                        if (i > from && (itemStart(lines[i]) || (lines[i].Trim() == "" && i + 1 < lines.Length && itemStart(lines[i + 1])))) break;
+                        part.Append(lines[i]).Append('\n');
+                    }
+                    return Trunc(part.ToString(), Math.Max(max, 20000), null);
+                }
                 return "Section '" + section + "' not found. Sections: " + string.Join(" | ", lines.Where(x => x.StartsWith("#")).Select(x => x.TrimStart('#', ' ')).Distinct());
             }
             return Trunc(text, max, lines.Where(x => x.StartsWith("## ")).Select(x => x.Substring(3)).Distinct().ToList());
@@ -579,7 +596,7 @@ namespace Jeannot
         {
             if (t.Length <= max) return t;
             return t.Substring(0, max) + "\n… [truncated: " + t.Length + " chars" +
-                (outline != null && outline.Count > 0 ? "; read one section with section=: " + string.Join(" | ", outline) : "; raise max") + "]";
+                (outline != null && outline.Count > 0 ? "; read one section with section=: " + string.Join(" | ", outline) : "; ask a narrower section=") + "]";
         }
 
         // ------------------------------------------------------------------ table of contents

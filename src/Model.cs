@@ -1359,6 +1359,16 @@ namespace Jeannot
                 if (ro) op |= (int)swOpenDocOptions_e.swOpenDocOptions_ReadOnly;
                 doc = app.OpenDoc6(path, type, op, "", ref err, ref warn);
             }
+            if (doc == null && (err & (int)swFileLoadError_e.swFileWithSameTitleAlreadyOpen) != 0)
+            {
+                // SOLIDWORKS opens one document per file name: say which one is in the way (also a component of an open assembly)
+                string name = Path.GetFileName(path), other = null;
+                foreach (ModelDoc2 d in (object[])app.GetDocuments() ?? new object[0])
+                    if (string.Equals(Path.GetFileName(d.GetPathName()), name, StringComparison.OrdinalIgnoreCase)) { other = d.GetPathName(); break; }
+                return Result.Fail("Could not open " + path + ": a document with the same file name is already open"
+                    + (other != null ? " from " + other : "") + " (SOLIDWORKS opens one document per file name, also when it is only loaded as a component of an open assembly). "
+                    + "Close it first (sw_file close path=<it>, or close all), or work on that one.");
+            }
             if (doc == null) return Result.Fail("Could not open (error " + Flags(typeof(swFileLoadError_e), err) + "): " + path + VersionNote(app, path));
             app.ActivateDoc3(doc.GetTitle(), false, (int)swRebuildOnActivation_e.swDontRebuildActiveDoc, ref err);
             Conn.SetCurrent(doc);

@@ -270,8 +270,9 @@ its outline; model points are mm in the model's coordinates (mapped through the 
    floating on a dimension, a box on the inner side, a DimXpert datum still on a cylinder's surface, and the same datum
    letter or frame twice (drawn on the drawing and imported from DimXpert), and any datum or frame drawn on a part's drawing
    (no link to the part). Check every datum zoomed in (`sw_view region`).
-7. Assemblies: `bom view=1` (`kind=standard|material|weight|…` template, `at=` the table's top right, default the sheet's
-   top right corner) lists its rows; `balloons view=1` (one per part, numbered as the BOM; leaders on faces and a
+7. Assemblies: `bom view=1` (`kind=standard|material|weight|…` template) puts the parts list on the title block, as
+   ISO 7573 / IRAM ask: as wide, header at the bottom, items numbered upwards (`at=` the table's top right instead, header
+   on top); a second call replaces the list on the sheet; it lists the rows as read on the sheet; `balloons view=1` (one per part, numbered as the BOM; leaders on faces and a
    square layout by default, `layout=circle|top|bottom|left|right`, `edges:true`; it says when the BOM has parts
    the view does not show). SOLIDWORKS' defaults ballooned only the 3 fasteners of a 12-part section.
 8. `title properties={"DrawnBy":"…","Revision":"A"}` fills the drawing's properties and lists every field of the title

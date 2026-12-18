@@ -351,6 +351,10 @@ if (-not $tbData) { "SKIP Toolbox data not found: $o" } else {
     Check "nohatch: the bolt unhatched" ($o -match "unhatched in .*Hexagon head bolt ISO 4014-1 \d+ face") $o
     $o = Tool "sw_drawing" '{"action":"bom","view":1}'
     Check "BOM: 2 rows with the Toolbox descriptions" ($o -match "BOM with 2 row" -and $o -match "(Hexagon head bolt|Tornillo de cabeza hexagonal) ISO 4014 - M8 x 40" -and $o -match "(Hexagon nut|Tuerca hexagonal) ISO 4032 - M8") $o
+    Check "BOM: on the title block, header at the bottom (ISO 7573)" ($o -match "on the title block .* header at the bottom") $o
+    $o = Tool "sw_drawing" '{"action":"bom","view":1}'
+    $n = Tool "sw_run" '{"code":"P(\"tables \"+Sw.Features(doc).Count(f=>f.GetTypeName2()==\"BomFeat\"));"}'
+    Check "BOM: a second call replaces the list, no second table" ($o -match "replaced the parts list" -and $n -match "tables 1") ($o + "`n" + $n)
     $o = Tool "sw_drawing" '{"action":"balloons","view":1}'
     Check "balloons: one per part" ($o -match "^2 balloon") $o
     $o = Tool "sw_drawing" '{"action":"balloons","view":1}'
