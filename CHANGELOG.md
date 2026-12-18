@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.4.0 — unreleased
+## 0.4.0 — 2026-12-17
 - **Fixes from the flange regression (17/12):**
   - `sw_feature swFmHoleWzd`: a face given with `at` is selected with its pick point (a ray landing on it), which the
     Hole Wizard uses as the hole location; before, CreateFeature returned null. Without `at` it fails with how to do it.
